@@ -9,6 +9,7 @@ import '../../widgets/forms.dart';
 import '../../widgets/paged_list.dart';
 import '../../widgets/ui.dart';
 import 'whatsapp_link.dart';
+import 'whatsapp_templates_page.dart';
 
 const _importChunk = 2000;
 const _sourceMapChunk = 200;
@@ -164,6 +165,11 @@ class StudDatabasePage extends StatelessWidget {
                 icon: const Icon(Icons.new_label_outlined),
                 label: const Text('Map tags'),
               ),
+              OutlinedButton.icon(
+                onPressed: () => openWhatsAppTemplates(context),
+                icon: const Icon(Icons.chat_rounded),
+                label: const Text('WA templates'),
+              ),
             ],
           ),
         ),
@@ -230,7 +236,12 @@ class StudDatabasePage extends StatelessWidget {
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (phone.isNotEmpty) WhatsAppButton(phone),
+                if (phone.isNotEmpty)
+                  WhatsAppButton(
+                    phone,
+                    contactId: toInt(row['id']),
+                    onMarkedMessaged: reload,
+                  ),
                 IconButton(
                   icon: const Icon(Icons.more_horiz_rounded),
                   onPressed: () => _rowMenu(context, row, reload),
@@ -258,7 +269,7 @@ Future<void> _rowMenu(BuildContext context, Json row, VoidCallback reload) async
           'whatsapp',
           'Open WhatsApp',
           icon: Icons.chat_rounded,
-          subtitle: 'Choose WhatsApp or Business',
+          subtitle: 'Pick a message template or continue',
         ),
       const SheetOption('edit', 'Edit', icon: Icons.edit_outlined),
       const SheetOption(
@@ -272,7 +283,12 @@ Future<void> _rowMenu(BuildContext context, Json row, VoidCallback reload) async
   if (!context.mounted || action == null) return;
   switch (action) {
     case 'whatsapp':
-      await openWhatsAppChat(context, phone);
+      await openWhatsAppChat(
+        context,
+        phone,
+        contactId: toInt(row['id']),
+        onMarkedMessaged: reload,
+      );
     case 'edit':
       await _edit(context, row);
       reload();

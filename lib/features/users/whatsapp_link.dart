@@ -1,11 +1,13 @@
-import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform, kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/api.dart';
+import '../../core/json.dart';
+import '../../theme/app_theme.dart';
 import '../../widgets/dialogs.dart';
-
-enum WhatsAppFlavor { personal, business }
 
 /// Digits-only international phone for WhatsApp (10-digit → India 91…).
 String? whatsappPhone(String? raw) {
@@ -21,78 +23,145 @@ String? whatsappPhone(String? raw) {
   return phone;
 }
 
-/// Public wa.me link (fallback / web).
-String? whatsappUrl(String? raw) {
+/// Public wa.me link with optional prefilled text. Android shows the native app chooser.
+String? whatsappUrl(String? raw, {String? text}) {
   final phone = whatsappPhone(raw);
-  return phone == null ? null : 'https://wa.me/$phone';
+  if (phone == null) return null;
+  final message = (text ?? '').trim();
+  if (message.isEmpty) return 'https://wa.me/$phone';
+  return 'https://wa.me/$phone?text=${Uri.encodeComponent(message)}';
 }
 
-/// Ask which WhatsApp app to use, then open the chat.
-Future<void> openWhatsAppChat(BuildContext context, String? raw) async {
+class WaTemplate {
+  const WaTemplate({
+    required this.id,
+    required this.name,
+    this.message,
+    this.imageUrl,
+  });
+
+  final int id;
+  final String name;
+  final String? message;
+  final String? imageUrl;
+
+  factory WaTemplate.fromJson(Json row) => WaTemplate(
+        id: toInt(row['id']),
+        name: str(row['name']),
+        message: _nullIfEmpty(str(row['message'])),
+        imageUrl: _nullIfEmpty(str(row['image_url'])),
+      );
+
+  bool get hasImage => (imageUrl ?? '').isNotEmpty;
+}
+
+class WhatsAppPickerResult {
+  const WhatsAppPickerResult({this.template, this.markAsMessaged = false});
+  final WaTemplate? template;
+  final bool markAsMessaged;
+}
+
+String? _nullIfEmpty(String s) {
+  final t = s.trim();
+  return t.isEmpty ? null : t;
+}
+
+Future<List<WaTemplate>> loadWaTemplates() async {
+  final rows = rowsOf(await api.get('admin/stud-database/whatsapp-templates'));
+  return [for (final r in rows) WaTemplate.fromJson(r)];
+}
+
+/// Ask which template to use (or none), then open WhatsApp.
+/// When [contactId] is set, offers “Mark as messaged” and updates that stud-database row.
+Future<void> openWhatsAppChat(
+  BuildContext context,
+  String? raw, {
+  int? contactId,
+  VoidCallback? onMarkedMessaged,
+}) async {
   final phone = whatsappPhone(raw);
   if (phone == null) {
     if (context.mounted) toast(context, 'No valid phone number.', error: true);
     return;
   }
 
-  final flavor = await pickOption<WhatsAppFlavor>(
-    context,
-    title: 'Open chat in',
-    options: const [
-      SheetOption(
-        WhatsAppFlavor.personal,
-        'WhatsApp',
-        icon: Icons.chat_rounded,
-        subtitle: 'Personal WhatsApp app',
-      ),
-      SheetOption(
-        WhatsAppFlavor.business,
-        'WhatsApp Business',
-        icon: Icons.storefront_rounded,
-        subtitle: 'WhatsApp Business app',
-      ),
-    ],
-  );
-  if (flavor == null || !context.mounted) return;
+  List<WaTemplate> templates = const [];
+  try {
+    templates = await loadWaTemplates();
+  } catch (_) {}
+  if (!context.mounted) return;
 
-  final opened = await launchWhatsAppApp(phone, flavor);
-  if (!opened && context.mounted) {
-    final fallback = whatsappUrl(phone);
-    if (fallback != null) {
-      await openLink(context, fallback);
-    } else {
-      toast(
-        context,
-        flavor == WhatsAppFlavor.business
-            ? 'WhatsApp Business is not installed.'
-            : 'WhatsApp is not installed.',
-        error: true,
-      );
+  final canMark = contactId != null && contactId > 0;
+  WhatsAppPickerResult? result;
+  if (templates.isNotEmpty || canMark) {
+    result = await showWhatsAppTemplatePicker(
+      context,
+      templates: templates,
+      canMarkMessaged: canMark,
+    );
+    if (result == null || !context.mounted) return;
+  } else {
+    result = const WhatsAppPickerResult();
+  }
+
+  if (result.markAsMessaged && canMark) {
+    try {
+      await api.put('admin/stud-database/$contactId', {'contacted_status': 'messaged'});
+      onMarkedMessaged?.call();
+    } catch (e) {
+      if (context.mounted) {
+        toast(context, 'Opened WhatsApp, but could not mark as messaged.', error: true);
+      }
     }
+  }
+  if (!context.mounted) return;
+  await launchWhatsApp(context, phone, template: result.template);
+}
+
+Future<WhatsAppPickerResult?> showWhatsAppTemplatePicker(
+  BuildContext context, {
+  required List<WaTemplate> templates,
+  bool canMarkMessaged = false,
+}) {
+  return showModalBottomSheet<WhatsAppPickerResult>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (_) => _WhatsAppTemplatePickerSheet(
+      templates: templates,
+      canMarkMessaged: canMarkMessaged,
+    ),
+  );
+}
+
+Future<void> launchWhatsApp(
+  BuildContext context,
+  String phone, {
+  WaTemplate? template,
+}) async {
+  final caption = (template?.message ?? '').trim();
+  final imageUrl = (template?.imageUrl ?? '').trim();
+
+  if (imageUrl.isNotEmpty) {
+    final shared = await _shareTemplateImage(context, imageUrl, caption);
+    if (shared) return;
+    // Fallback: open image + chat with caption so the admin can attach it.
+    if (context.mounted) await openLink(context, imageUrl);
+  }
+
+  final opened = await _openChat(phone, caption);
+  if (!opened && context.mounted) {
+    toast(context, 'Could not open WhatsApp.', error: true);
   }
 }
 
-/// Opens the chosen WhatsApp app. Returns false if the app could not be launched.
-Future<bool> launchWhatsAppApp(String phone, WhatsAppFlavor flavor) async {
-  final uris = <Uri>[];
-
-  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-    final package =
-        flavor == WhatsAppFlavor.business ? 'com.whatsapp.w4b' : 'com.whatsapp';
-    uris.add(
-      Uri.parse(
-        'intent://send/?phone=$phone#Intent;scheme=whatsapp;package=$package;end',
-      ),
-    );
-  } else if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
-    final scheme =
-        flavor == WhatsAppFlavor.business ? 'whatsapp-business' : 'whatsapp';
-    uris.add(Uri.parse('$scheme://send?phone=$phone'));
-  }
-
-  // Universal fallback schemes (may still open the preferred install if only one exists).
-  uris.add(Uri.parse('whatsapp://send?phone=$phone'));
-  uris.add(Uri.parse('https://wa.me/$phone'));
+Future<bool> _openChat(String phone, String text) async {
+  final query = <String, String>{'phone': phone};
+  if (text.trim().isNotEmpty) query['text'] = text.trim();
+  final uris = <Uri>[
+    if (!kIsWeb) Uri(scheme: 'whatsapp', host: 'send', queryParameters: query),
+    if (whatsappUrl(phone, text: text) != null) Uri.parse(whatsappUrl(phone, text: text)!),
+  ];
 
   for (final uri in uris) {
     try {
@@ -100,16 +169,56 @@ Future<bool> launchWhatsAppApp(String phone, WhatsAppFlavor flavor) async {
           await launchUrl(uri, mode: LaunchMode.externalApplication)) {
         return true;
       }
-    } catch (_) {
-      // try next
-    }
+    } catch (_) {}
   }
   return false;
 }
 
+Future<bool> _shareTemplateImage(
+  BuildContext context,
+  String imageUrl,
+  String caption,
+) async {
+  try {
+    final res = await http.get(Uri.parse(imageUrl));
+    if (res.statusCode < 200 || res.statusCode >= 300) return false;
+    final bytes = res.bodyBytes;
+    if (bytes.isEmpty) return false;
+    final contentType = res.headers['content-type'] ?? 'image/jpeg';
+    final mime = contentType.split(';').first.trim();
+    final ext = mime.contains('png')
+        ? 'png'
+        : mime.contains('webp')
+            ? 'webp'
+            : 'jpg';
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [
+          XFile.fromData(bytes, mimeType: mime, name: 'whatsapp-template.$ext'),
+        ],
+        text: caption.isEmpty ? null : caption,
+        fileNameOverrides: ['whatsapp-template.$ext'],
+      ),
+    );
+    return true;
+  } catch (_) {
+    if (context.mounted) {
+      toast(context, 'Could not share the template image.', error: true);
+    }
+    return false;
+  }
+}
+
 class WhatsAppButton extends StatelessWidget {
-  const WhatsAppButton(this.number, {super.key});
+  const WhatsAppButton(
+    this.number, {
+    super.key,
+    this.contactId,
+    this.onMarkedMessaged,
+  });
   final String number;
+  final int? contactId;
+  final VoidCallback? onMarkedMessaged;
 
   @override
   Widget build(BuildContext context) {
@@ -119,8 +228,224 @@ class WhatsAppButton extends StatelessWidget {
       visualDensity: VisualDensity.compact,
       padding: EdgeInsets.zero,
       constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-      onPressed: () => openWhatsAppChat(context, number),
+      onPressed: () => openWhatsAppChat(
+        context,
+        number,
+        contactId: contactId,
+        onMarkedMessaged: onMarkedMessaged,
+      ),
       icon: const WhatsAppMark(),
+    );
+  }
+}
+
+class _WhatsAppTemplatePickerSheet extends StatefulWidget {
+  const _WhatsAppTemplatePickerSheet({
+    required this.templates,
+    required this.canMarkMessaged,
+  });
+
+  final List<WaTemplate> templates;
+  final bool canMarkMessaged;
+
+  @override
+  State<_WhatsAppTemplatePickerSheet> createState() => _WhatsAppTemplatePickerSheetState();
+}
+
+class _WhatsAppTemplatePickerSheetState extends State<_WhatsAppTemplatePickerSheet> {
+  final search = TextEditingController();
+  final expandedIds = <int>{};
+  late bool markAsMessaged = widget.canMarkMessaged;
+
+  @override
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
+
+  List<WaTemplate> get filtered {
+    final q = search.text.trim().toLowerCase();
+    if (q.isEmpty) return widget.templates;
+    return [for (final t in widget.templates) if (t.name.toLowerCase().contains(q)) t];
+  }
+
+  void _choose(WaTemplate? template) {
+    Navigator.pop(
+      context,
+      WhatsAppPickerResult(
+        template: template,
+        markAsMessaged: widget.canMarkMessaged && markAsMessaged,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = filtered;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 8, 16, 16 + MediaQuery.viewInsetsOf(context).bottom),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .85),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Send on WhatsApp', style: context.text.titleLarge),
+            const SizedBox(height: 6),
+            Text(
+              'Pick a template, or continue with an empty chat. Android will ask which WhatsApp app to use.',
+              style: context.text.bodySmall?.copyWith(color: context.tones.muted),
+            ),
+            if (widget.canMarkMessaged) ...[
+              const SizedBox(height: 10),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                value: markAsMessaged,
+                onChanged: (v) => setState(() => markAsMessaged = v ?? false),
+                title: const Text('Mark as messaged'),
+                controlAffinity: ListTileControlAffinity.leading,
+              ),
+            ],
+            if (widget.templates.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              TextField(
+                controller: search,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  hintText: 'Search templates by name…',
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  suffixIcon: search.text.isEmpty
+                      ? null
+                      : IconButton(
+                          icon: const Icon(Icons.close_rounded),
+                          onPressed: () {
+                            search.clear();
+                            setState(() {});
+                          },
+                        ),
+                  border: const OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+            ],
+            const SizedBox(height: 10),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      alignment: Alignment.centerLeft,
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      side: BorderSide(color: context.colors.outlineVariant, style: BorderStyle.solid),
+                    ),
+                    onPressed: () => _choose(null),
+                    child: const Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Continue without template', style: TextStyle(fontWeight: FontWeight.w700)),
+                        SizedBox(height: 2),
+                        Text('Open chat only', style: TextStyle(color: Color(0xFF25D366), fontSize: 12)),
+                      ],
+                    ),
+                  ),
+                  if (widget.templates.isNotEmpty && rows.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      child: Text(
+                        'No templates match “${search.text.trim()}”.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: context.tones.muted),
+                      ),
+                    ),
+                  for (final t in rows) ...[
+                    const SizedBox(height: 8),
+                    Card(
+                      margin: EdgeInsets.zero,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 10, 8, 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(t.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                                      if (t.hasImage)
+                                        const Text(
+                                          'Image + caption',
+                                          style: TextStyle(
+                                            color: Color(0xFF25D366),
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                                if ((t.message ?? '').isNotEmpty || t.hasImage)
+                                  TextButton(
+                                    onPressed: () => setState(() {
+                                      if (!expandedIds.add(t.id)) expandedIds.remove(t.id);
+                                    }),
+                                    child: Text(expandedIds.contains(t.id) ? 'Collapse' : 'Expand'),
+                                  ),
+                              ],
+                            ),
+                            if (expandedIds.contains(t.id)) ...[
+                              if (t.hasImage) ...[
+                                const SizedBox(height: 8),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: Image.network(
+                                    t.imageUrl!,
+                                    height: 120,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                                  ),
+                                ),
+                              ],
+                              if ((t.message ?? '').isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  t.message!,
+                                  style: context.text.bodySmall?.copyWith(color: context.tones.muted),
+                                ),
+                              ],
+                            ],
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: FilledButton(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: const Color(0xFF25D366),
+                                  foregroundColor: Colors.white,
+                                ),
+                                onPressed: () => _choose(t),
+                                child: const Text('Use template'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
