@@ -1,9 +1,14 @@
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../widgets/dialogs.dart';
 
-/// WhatsApp chat link. A 10-digit number is treated as an Indian mobile.
-String? whatsappUrl(String? raw) {
+enum WhatsAppFlavor { personal, business }
+
+/// Digits-only international phone for WhatsApp (10-digit → India 91…).
+String? whatsappPhone(String? raw) {
   final digits = (raw ?? '').replaceAll(RegExp(r'\D'), '');
   if (digits.isEmpty) return null;
   var phone = digits;
@@ -13,7 +18,93 @@ String? whatsappUrl(String? raw) {
     phone = '91${phone.substring(1)}';
   }
   if (phone.length < 8 || phone.length > 15) return null;
-  return 'https://wa.me/$phone';
+  return phone;
+}
+
+/// Public wa.me link (fallback / web).
+String? whatsappUrl(String? raw) {
+  final phone = whatsappPhone(raw);
+  return phone == null ? null : 'https://wa.me/$phone';
+}
+
+/// Ask which WhatsApp app to use, then open the chat.
+Future<void> openWhatsAppChat(BuildContext context, String? raw) async {
+  final phone = whatsappPhone(raw);
+  if (phone == null) {
+    if (context.mounted) toast(context, 'No valid phone number.', error: true);
+    return;
+  }
+
+  final flavor = await pickOption<WhatsAppFlavor>(
+    context,
+    title: 'Open chat in',
+    options: const [
+      SheetOption(
+        WhatsAppFlavor.personal,
+        'WhatsApp',
+        icon: Icons.chat_rounded,
+        subtitle: 'Personal WhatsApp app',
+      ),
+      SheetOption(
+        WhatsAppFlavor.business,
+        'WhatsApp Business',
+        icon: Icons.storefront_rounded,
+        subtitle: 'WhatsApp Business app',
+      ),
+    ],
+  );
+  if (flavor == null || !context.mounted) return;
+
+  final opened = await launchWhatsAppApp(phone, flavor);
+  if (!opened && context.mounted) {
+    final fallback = whatsappUrl(phone);
+    if (fallback != null) {
+      await openLink(context, fallback);
+    } else {
+      toast(
+        context,
+        flavor == WhatsAppFlavor.business
+            ? 'WhatsApp Business is not installed.'
+            : 'WhatsApp is not installed.',
+        error: true,
+      );
+    }
+  }
+}
+
+/// Opens the chosen WhatsApp app. Returns false if the app could not be launched.
+Future<bool> launchWhatsAppApp(String phone, WhatsAppFlavor flavor) async {
+  final uris = <Uri>[];
+
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+    final package =
+        flavor == WhatsAppFlavor.business ? 'com.whatsapp.w4b' : 'com.whatsapp';
+    uris.add(
+      Uri.parse(
+        'intent://send/?phone=$phone#Intent;scheme=whatsapp;package=$package;end',
+      ),
+    );
+  } else if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+    final scheme =
+        flavor == WhatsAppFlavor.business ? 'whatsapp-business' : 'whatsapp';
+    uris.add(Uri.parse('$scheme://send?phone=$phone'));
+  }
+
+  // Universal fallback schemes (may still open the preferred install if only one exists).
+  uris.add(Uri.parse('whatsapp://send?phone=$phone'));
+  uris.add(Uri.parse('https://wa.me/$phone'));
+
+  for (final uri in uris) {
+    try {
+      if (await canLaunchUrl(uri) &&
+          await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+        return true;
+      }
+    } catch (_) {
+      // try next
+    }
+  }
+  return false;
 }
 
 class WhatsAppButton extends StatelessWidget {
@@ -22,14 +113,13 @@ class WhatsAppButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final url = whatsappUrl(number);
-    if (url == null) return const SizedBox.shrink();
+    if (whatsappPhone(number) == null) return const SizedBox.shrink();
     return IconButton(
       tooltip: 'Open in WhatsApp',
       visualDensity: VisualDensity.compact,
       padding: EdgeInsets.zero,
       constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-      onPressed: () => openLink(context, url),
+      onPressed: () => openWhatsAppChat(context, number),
       icon: const WhatsAppMark(),
     );
   }

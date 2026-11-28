@@ -26,6 +26,7 @@ import '../system/listing_expiry_page.dart';
 import '../system/security_page.dart';
 import '../system/storage_page.dart';
 import '../forms/forms_pages.dart';
+import '../users/stud_database_page.dart';
 import '../users/user_activities_page.dart';
 import '../users/verification_pages.dart';
 
@@ -304,6 +305,13 @@ final moduleGroups = <ModuleGroup>[
       (_) => const VerificationRequestsPage(),
       caption: 'Student ID checks',
       keywords: 'id card',
+    ),
+    AdminModule(
+      'Student database',
+      Icons.contact_phone_outlined,
+      (_) => const StudDatabasePage(),
+      caption: 'Outreach contacts and WhatsApp',
+      keywords: 'stud database phone whatsapp import roster',
     ),
     AdminModule(
       'User activities',
