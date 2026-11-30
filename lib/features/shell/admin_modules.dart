@@ -9,6 +9,7 @@ import '../points/point_requests_page.dart';
 import '../study/material_requests_page.dart';
 import '../study/exam_calendars_page.dart';
 import '../system/scrapers_page.dart';
+import '../system/system_health_page.dart';
 import '../community/confessions_pages.dart';
 import '../dashboard/dashboard_pages.dart';
 import '../dashboard/listing_insights_page.dart';
@@ -342,6 +343,13 @@ final moduleGroups = <ModuleGroup>[
     ),
   ]),
   ModuleGroup('System', Icons.settings_rounded, Tone.neutral, [
+    AdminModule(
+      'System health',
+      Icons.monitor_heart_outlined,
+      (_) => const SystemHealthPage(),
+      caption: 'Database, Redis, queues and disk',
+      keywords: 'health metrics server uptime queue redis disk runtime',
+    ),
     AdminModule(
       'Scrapers',
       Icons.sync_rounded,
