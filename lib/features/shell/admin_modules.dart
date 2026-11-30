@@ -4,6 +4,7 @@ import '../campaigns/campaigns_pages.dart';
 import '../campaigns/home_stories_page.dart';
 import '../users/roles_pages.dart';
 import '../review/content_reports_page.dart';
+import '../points/donations_page.dart';
 import '../points/point_requests_page.dart';
 import '../study/material_requests_page.dart';
 import '../study/exam_calendars_page.dart';
@@ -298,6 +299,13 @@ final moduleGroups = <ModuleGroup>[
       Icons.add_card_outlined,
       (_) => const PointRequestsPage(),
       caption: 'Confirm payments and credit',
+    ),
+    AdminModule(
+      'Donations',
+      Icons.volunteer_activism_outlined,
+      (_) => const DonationsPage(),
+      caption: 'Student UPI support payments',
+      keywords: 'donate donation upi support',
     ),
     AdminModule(
       'Verification',
