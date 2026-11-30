@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../features/campaigns/campaigns_pages.dart';
+import '../features/community/campus_stories_page.dart';
 import '../features/community/confessions_pages.dart';
 import '../features/events/events_pages.dart';
 import '../features/marketplace/marketplace_pages.dart';
@@ -42,6 +43,8 @@ Widget? pageForAdminEvent(String event) {
       return const TuitionPage();
     case 'confession_submitted':
       return const ConfessionsPage();
+    case 'campus_story_posted':
+      return const CampusStoriesPage();
     case 'book_report':
       return const ReviewQueuePage(
         resource: 'book_reports',

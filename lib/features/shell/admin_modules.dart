@@ -10,6 +10,7 @@ import '../study/material_requests_page.dart';
 import '../study/exam_calendars_page.dart';
 import '../system/scrapers_page.dart';
 import '../system/system_health_page.dart';
+import '../community/campus_stories_page.dart';
 import '../community/confessions_pages.dart';
 import '../dashboard/dashboard_pages.dart';
 import '../dashboard/listing_insights_page.dart';
@@ -182,6 +183,13 @@ final moduleGroups = <ModuleGroup>[
       (_) => const EventCategoriesPage(),
     ),
     AdminModule('Tags', Icons.sell_outlined, (_) => const TagsPage()),
+    AdminModule(
+      'Campus stories',
+      Icons.collections_outlined,
+      (_) => const CampusStoriesPage(),
+      caption: '24-hour campus photo feed',
+      keywords: 'story image college',
+    ),
     AdminModule(
       'Confessions',
       Icons.chat_bubble_outline_rounded,
