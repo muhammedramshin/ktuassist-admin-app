@@ -6,6 +6,19 @@ import '../../widgets/forms.dart';
 import '../../widgets/paged_list.dart';
 import '../../widgets/ui.dart';
 import 'materials_pages.dart';
+import 'subject_detail_page.dart';
+
+int? _subjectIdOf(Json row) {
+  final raw = dig(row, 'subject.id') ?? dig(row, 'subject_data.id') ?? row['subject_id'];
+  final id = toInt(raw);
+  return id > 0 ? id : null;
+}
+
+String _subjectLabelOf(Json row) => pick(row, [
+      'subject.name',
+      'subject_data.name',
+      'subject_name',
+    ], 'Untitled subject');
 
 class MaterialRequestsPage extends StatelessWidget {
   const MaterialRequestsPage({super.key});
@@ -31,13 +44,12 @@ class MaterialRequestsPage extends StatelessWidget {
     countsOf: (r) => asMap(asMap(r)['counts']),
     itemBuilder: (context, r, reload) {
       final reward = toInt(r['reward_offer'] ?? r['reward_points']);
+      final subjectId = _subjectIdOf(r);
+      final subject = _subjectLabelOf(r);
+      final code = pick(r, ['subject.code', 'subject_data.code']);
       return RecordTile(
         leading: const IconBadge(Icons.playlist_add_check_rounded),
-        title: pick(r, [
-          'subject_data.name',
-          'subject.name',
-          'subject_name',
-        ], 'Request #${r['id']}'),
+        title: code.isEmpty ? subject : '$subject · $code',
         subtitle: pick(r, ['description', 'material_type.name']),
         meta:
             '${personName(r['user'] ?? r['requester'])} · ${reward > 0 ? '$reward reward pts' : 'No reward'}',
@@ -46,6 +58,13 @@ class MaterialRequestsPage extends StatelessWidget {
             pick(r, ['request_status', 'fulfillment_status', 'status'], 'open'),
           ),
         ],
+        trailing: subjectId == null
+            ? null
+            : IconButton(
+                tooltip: 'Open subject',
+                icon: const Icon(Icons.menu_book_outlined),
+                onPressed: () => push(context, SubjectDetailPage(id: subjectId)),
+              ),
         onTap: () async {
           await push(context, MaterialRequestDetailPage(id: r['id']));
           reload();
@@ -236,18 +255,47 @@ class _MaterialRequestDetailPageState extends State<MaterialRequestDetailPage> {
       onRetry: _load,
       onRefresh: _load,
       children: [
-        SectionHeader(
-          pick(data, [
-            'subject.name',
-            'subject_data.name',
-            'subject_name',
-          ], 'Material request'),
-        ),
+        SectionHeader('Material request'),
         Panel(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(str(data['description'])),
+              Builder(
+                builder: (context) {
+                  final subjectId = _subjectIdOf(data);
+                  final subject = _subjectLabelOf(data);
+                  final code = pick(data, ['subject.code', 'subject_data.code']);
+                  final label = code.isEmpty ? subject : '$subject · $code';
+                  if (subjectId == null) {
+                    return Text(label, style: Theme.of(context).textTheme.titleMedium);
+                  }
+                  return InkWell(
+                    onTap: () => push(context, SubjectDetailPage(id: subjectId)),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            label,
+                            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                                  color: Theme.of(context).colorScheme.primary,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                          ),
+                        ),
+                        Icon(
+                          Icons.open_in_new_rounded,
+                          size: 18,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+              if (str(data['description']).isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text(str(data['description'])),
+              ],
               const SizedBox(height: 12),
               Wrap(
                 spacing: 8,
@@ -280,6 +328,15 @@ class _MaterialRequestDetailPageState extends State<MaterialRequestDetailPage> {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
+                  if (_subjectIdOf(data) != null)
+                    OutlinedButton.icon(
+                      onPressed: () => push(
+                        context,
+                        SubjectDetailPage(id: _subjectIdOf(data)!),
+                      ),
+                      icon: const Icon(Icons.menu_book_outlined),
+                      label: const Text('Open subject'),
+                    ),
                   if (_hasReward)
                     OutlinedButton(
                       onPressed: _setPayout,
