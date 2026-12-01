@@ -129,7 +129,11 @@ class _MaterialToolsState extends State<MaterialTools> {
     if (await runAction(
       context,
       () async {
-        await api.post('admin/files/$fileId/scan');
+        final started = asMap(await api.post('admin/files/$fileId/scan'));
+        if ('${started['status']}' == 'skipped' ||
+            '${asMap(started['data'])['scan_result']}' == 'skipped') {
+          return asMap(started['data']);
+        }
         num? sizeBytes = num.tryParse('${file['size_bytes'] ?? ''}');
         final attempts = jobPollMaxAttempts(JobPollKind.scan, sizeBytes);
         for (var i = 0; i < attempts; i++) {
@@ -141,7 +145,7 @@ class _MaterialToolsState extends State<MaterialTools> {
           sizeBytes = num.tryParse('${row['size_bytes'] ?? ''}') ?? sizeBytes;
           final result = '${row['scan_result'] ?? ''}';
           final status = '${row['status'] ?? ''}';
-          if (const {'clean', 'infected', 'failed'}.contains(result) ||
+          if (const {'clean', 'skipped', 'infected', 'failed'}.contains(result) ||
               status == 'ready' ||
               status == 'rejected') {
             if (result == 'failed') {
@@ -153,6 +157,37 @@ class _MaterialToolsState extends State<MaterialTools> {
         throw ApiException(408, 'Scan is still running on the server. Refresh in a minute.');
       },
       success: 'File scan completed',
+    )) {
+      await widget.onChanged();
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  Future<void> _setScanStatus() async {
+    final fileId = file['id'] ?? m['file_id'] ?? m['file'];
+    if (fileId == null || file.isEmpty) return;
+    final current = '${file['scan_result'] ?? 'not_scanned'}';
+    final picked = await pickFromOptions(context, 'Set scan status', const [
+      Opt('clean', 'Clean (ready for students)'),
+      Opt('skipped', 'Skipped (ready, no antivirus)'),
+      Opt('not_scanned', 'Not scanned (pending)'),
+      Opt('failed', 'Failed (pending retry)'),
+      Opt('infected', 'Infected (reject / hide)'),
+    ]);
+    if (picked == null || picked.isEmpty) return;
+    final next = '${picked.first}';
+    if (next == current) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Scan status is already set to that value.')),
+      );
+      return;
+    }
+    setState(() => busy = true);
+    if (await runAction(
+      context,
+      () => api.patch('admin/files/$fileId/scan-status', {'scan_result': next}),
+      success: 'Scan status updated',
     )) {
       await widget.onChanged();
     }
@@ -384,6 +419,11 @@ class _MaterialToolsState extends State<MaterialTools> {
                 onPressed: busy || file.isEmpty ? null : _scan,
                 icon: const Icon(Icons.security_outlined),
                 label: Text(busy ? 'Scanning…' : 'Scan file'),
+              ),
+              OutlinedButton.icon(
+                onPressed: busy || file.isEmpty ? null : _setScanStatus,
+                icon: const Icon(Icons.tune_outlined),
+                label: const Text('Set scan status'),
               ),
               OutlinedButton.icon(
                 onPressed: busy || file.isEmpty ? null : _stamp,
