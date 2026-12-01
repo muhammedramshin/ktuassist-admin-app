@@ -9,9 +9,17 @@ import 'academic_pages.dart';
 import 'materials_pages.dart';
 
 class SubjectDetailPage extends StatefulWidget {
-  const SubjectDetailPage({super.key, required this.id, this.initial});
+  const SubjectDetailPage({
+    super.key,
+    required this.id,
+    this.initial,
+    this.initialTab,
+  });
   final dynamic id;
   final Json? initial;
+
+  /// One of: details, materials, requests, branches.
+  final String? initialTab;
 
   @override
   State<SubjectDetailPage> createState() => _SubjectDetailPageState();
@@ -46,10 +54,23 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
 
   int get _tabCount => _hasBranches ? 4 : 3;
 
+  int _tabIndexFor(String? tab) {
+    switch (tab) {
+      case 'materials':
+        return 1;
+      case 'requests':
+        return 2;
+      case 'branches':
+        return _hasBranches ? 3 : 0;
+      default:
+        return 0;
+    }
+  }
+
   void _ensureTabs() {
     final count = _tabCount;
     if (_tabs != null && _tabs!.length == count) return;
-    final previous = _tabs?.index ?? 0;
+    final previous = _tabs?.index ?? _tabIndexFor(widget.initialTab);
     _tabs?.dispose();
     _tabs = TabController(
       length: count,

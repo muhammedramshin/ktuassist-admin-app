@@ -9,7 +9,11 @@ import 'materials_pages.dart';
 import 'subject_detail_page.dart';
 
 int? _subjectIdOf(Json row) {
-  final raw = dig(row, 'subject.id') ?? dig(row, 'subject_data.id') ?? row['subject_id'];
+  final raw =
+      dig(row, 'subject.id') ??
+      dig(row, 'subject_data.id') ??
+      row['subject_id'] ??
+      dig(row, 'subject_data.subject_id');
   final id = toInt(raw);
   return id > 0 ? id : null;
 }
@@ -19,6 +23,16 @@ String _subjectLabelOf(Json row) => pick(row, [
       'subject_data.name',
       'subject_name',
     ], 'Untitled subject');
+
+String _studentSubjectUrl(int subjectId) =>
+    'https://app.ktuassist.in/student/library/subject/$subjectId';
+
+Future<void> _openSubject(BuildContext context, int subjectId) {
+  return push(
+    context,
+    SubjectDetailPage(id: subjectId, initialTab: 'requests'),
+  );
+}
 
 class MaterialRequestsPage extends StatelessWidget {
   const MaterialRequestsPage({super.key});
@@ -63,7 +77,7 @@ class MaterialRequestsPage extends StatelessWidget {
             : IconButton(
                 tooltip: 'Open subject',
                 icon: const Icon(Icons.menu_book_outlined),
-                onPressed: () => push(context, SubjectDetailPage(id: subjectId)),
+                onPressed: () => _openSubject(context, subjectId),
               ),
         onTap: () async {
           await push(context, MaterialRequestDetailPage(id: r['id']));
@@ -248,8 +262,14 @@ class _MaterialRequestDetailPageState extends State<MaterialRequestDetailPage> {
         .where((r) => str(r['status']).toLowerCase() == 'pending')
         .length;
 
+    final subjectId = _subjectIdOf(data);
+    final subject = _subjectLabelOf(data);
+    final code = pick(data, ['subject.code', 'subject_data.code']);
+    final subjectLabel = code.isEmpty ? subject : '$subject · $code';
+
     return AppPage(
       title: 'Request #${widget.id}',
+      subtitle: loading ? null : subjectLabel,
       loading: loading,
       error: error,
       onRetry: _load,
@@ -260,38 +280,30 @@ class _MaterialRequestDetailPageState extends State<MaterialRequestDetailPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Builder(
-                builder: (context) {
-                  final subjectId = _subjectIdOf(data);
-                  final subject = _subjectLabelOf(data);
-                  final code = pick(data, ['subject.code', 'subject_data.code']);
-                  final label = code.isEmpty ? subject : '$subject · $code';
-                  if (subjectId == null) {
-                    return Text(label, style: Theme.of(context).textTheme.titleMedium);
-                  }
-                  return InkWell(
-                    onTap: () => push(context, SubjectDetailPage(id: subjectId)),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            label,
-                            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                                  color: Theme.of(context).colorScheme.primary,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                          ),
+              if (subjectId != null)
+                InkWell(
+                  onTap: () => _openSubject(context, subjectId),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          subjectLabel,
+                          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                                color: Theme.of(context).colorScheme.primary,
+                                fontWeight: FontWeight.w700,
+                              ),
                         ),
-                        Icon(
-                          Icons.open_in_new_rounded,
-                          size: 18,
-                          color: Theme.of(context).colorScheme.primary,
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              ),
+                      ),
+                      Icon(
+                        Icons.arrow_forward_rounded,
+                        size: 18,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                    ],
+                  ),
+                )
+              else
+                Text(subjectLabel, style: Theme.of(context).textTheme.titleMedium),
               if (str(data['description']).isNotEmpty) ...[
                 const SizedBox(height: 10),
                 Text(str(data['description'])),
@@ -328,15 +340,19 @@ class _MaterialRequestDetailPageState extends State<MaterialRequestDetailPage> {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  if (_subjectIdOf(data) != null)
-                    OutlinedButton.icon(
-                      onPressed: () => push(
-                        context,
-                        SubjectDetailPage(id: _subjectIdOf(data)!),
-                      ),
+                  if (subjectId != null) ...[
+                    FilledButton.tonalIcon(
+                      onPressed: () => _openSubject(context, subjectId),
                       icon: const Icon(Icons.menu_book_outlined),
                       label: const Text('Open subject'),
                     ),
+                    OutlinedButton.icon(
+                      onPressed: () =>
+                          openLink(context, _studentSubjectUrl(subjectId)),
+                      icon: const Icon(Icons.open_in_new_rounded),
+                      label: const Text('View as student'),
+                    ),
+                  ],
                   if (_hasReward)
                     OutlinedButton(
                       onPressed: _setPayout,
