@@ -27,6 +27,7 @@ import '../study/timetable_pages.dart';
 import '../system/app_pages.dart';
 import '../system/listing_expiry_page.dart';
 import '../system/security_page.dart';
+import '../system/signup_settings_page.dart';
 import '../system/storage_page.dart';
 import '../forms/forms_pages.dart';
 import '../users/stud_database_page.dart';
@@ -389,6 +390,13 @@ final moduleGroups = <ModuleGroup>[
       (_) => const ListingExpiryPage(),
       caption: 'Default TTL and user overrides',
       keywords: 'expire relist days tuition books jobs events',
+    ),
+    AdminModule(
+      'Signup settings',
+      Icons.how_to_reg_outlined,
+      (_) => const SignupSettingsPage(),
+      caption: 'Default status for new registrations',
+      keywords: 'pending active register join signup status',
     ),
     AdminModule(
       'Storage',
