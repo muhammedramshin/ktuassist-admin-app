@@ -6,11 +6,17 @@ import '../../widgets/forms.dart';
 import '../../widgets/ui.dart';
 
 class UserRolesPage extends StatefulWidget {
-  const UserRolesPage({super.key, required this.userId, this.embedded = false});
+  const UserRolesPage({
+    super.key,
+    required this.userId,
+    this.embedded = false,
+    this.onUpdated,
+  });
   final dynamic userId;
 
   /// Renders inside the user details page instead of its own screen.
   final bool embedded;
+  final void Function(int balance)? onUpdated;
   @override
   State<UserRolesPage> createState() => _UserRolesPageState();
 }
@@ -58,13 +64,16 @@ class _UserRolesPageState extends State<UserRolesPage> {
 
   Future<void> _save() async {
     setState(() => saving = true);
-    if (await runAction(
-      context,
-      () => api.put('admin/users/${widget.userId}/associative-roles', {
-        'assignments': assignments.values.toList(),
-      }),
-      success: 'Roles updated',
-    )) {
+    if (await runAction(context, () async {
+      final result = asMap(
+        await api.put('admin/users/${widget.userId}/associative-roles', {
+          'assignments': assignments.values.toList(),
+        }),
+      );
+      if (result['points_balance'] != null) {
+        widget.onUpdated?.call(toInt(result['points_balance']));
+      }
+    }, success: 'Roles updated')) {
       await _load();
     }
     if (mounted) setState(() => saving = false);
@@ -73,62 +82,112 @@ class _UserRolesPageState extends State<UserRolesPage> {
   List<Widget> _roleCards() => [
     for (final r in roles)
       Panel(
-          child: Column(
-            children: [
-              SwitchListTile(
-                title: Text(str(r['name'])),
-                subtitle: Text('${r['code']} · ${pretty(r['status'])}'),
-                value: assignments.containsKey(str(r['id'])),
-                onChanged: saving
-                    ? null
-                    : (on) => setState(() {
-                        if (on) {
-                          assignments[str(r['id'])] = {
-                            'associative_role_id': r['id'],
-                            'expires_at': null,
-                          };
-                        } else {
-                          assignments.remove(str(r['id']));
-                        }
-                      }),
-              ),
-              if (assignments.containsKey(str(r['id'])))
-                ListTile(
-                  title: const Text('Expires'),
-                  subtitle: Text(
-                    fmtDate(
-                      assignments[str(r['id'])]?['expires_at'],
-                      fallback: 'Never',
-                    ),
-                  ),
-                  trailing: const Icon(Icons.edit_calendar_outlined),
-                  onTap: saving
-                      ? null
-                      : () async {
-                          final result = await showFormSheet(
-                            context,
-                            title: 'Role expiry',
-                            initial: assignments[str(r['id'])]!,
-                            fields: const [
-                              FieldSpec(
-                                'expires_at',
-                                'Expires on',
-                                type: FieldType.date,
-                              ),
-                            ],
-                            onSubmit: (_) async {},
-                          );
-                          if (result != null && mounted) {
-                            setState(
-                              () => assignments[str(r['id'])]!['expires_at'] =
-                                  result['expires_at'],
-                            );
-                          }
-                        },
+        child: Column(
+          children: [
+            SwitchListTile(
+              title: Text(str(r['name'])),
+              subtitle: Text('${r['code']} · ${pretty(r['status'])}'),
+              value: assignments.containsKey(str(r['id'])),
+              onChanged: saving
+                  ? null
+                  : (on) => setState(() {
+                      if (on) {
+                        assignments[str(r['id'])] = {
+                          'associative_role_id': r['id'],
+                          'expires_at': null,
+                        };
+                      } else {
+                        assignments.remove(str(r['id']));
+                      }
+                    }),
+            ),
+            if (assignments.containsKey(str(r['id'])))
+              ListTile(
+                title: const Text('Award points'),
+                subtitle: Text(
+                  r['award_points_credited'] != null
+                      ? '${r['award_points_credited']} points already awarded'
+                      : assignments[str(r['id'])]?['award_points'] != null
+                      ? '${assignments[str(r['id'])]!['award_points']} points · one-time award'
+                      : 'Optional · once per user and role',
                 ),
-            ],
-          ),
+                trailing: r['award_points_credited'] != null
+                    ? const Icon(Icons.check_circle_outline_rounded)
+                    : const Icon(Icons.edit_outlined),
+                onTap: saving || r['award_points_credited'] != null
+                    ? null
+                    : () async {
+                        final key = str(r['id']);
+                        final result = await showFormSheet(
+                          context,
+                          title: 'Award points',
+                          intro:
+                              'Optional. This award can be made once per user and role.',
+                          initial: assignments[key]!,
+                          fields: const [
+                            FieldSpec(
+                              'award_points',
+                              'Points',
+                              type: FieldType.number,
+                              min: 1,
+                              max: 1000000,
+                              hint: 'Leave blank for no award',
+                            ),
+                          ],
+                          onSubmit: (_) async {},
+                        );
+                        if (result != null &&
+                            mounted &&
+                            assignments.containsKey(key)) {
+                          setState(() {
+                            if (result['award_points'] == null ||
+                                str(result['award_points']).isEmpty) {
+                              assignments[key]!.remove('award_points');
+                            } else {
+                              assignments[key]!['award_points'] =
+                                  result['award_points'];
+                            }
+                          });
+                        }
+                      },
+              ),
+            if (assignments.containsKey(str(r['id'])))
+              ListTile(
+                title: const Text('Expires'),
+                subtitle: Text(
+                  fmtDate(
+                    assignments[str(r['id'])]?['expires_at'],
+                    fallback: 'Never',
+                  ),
+                ),
+                trailing: const Icon(Icons.edit_calendar_outlined),
+                onTap: saving
+                    ? null
+                    : () async {
+                        final result = await showFormSheet(
+                          context,
+                          title: 'Role expiry',
+                          initial: assignments[str(r['id'])]!,
+                          fields: const [
+                            FieldSpec(
+                              'expires_at',
+                              'Expires on',
+                              type: FieldType.date,
+                            ),
+                          ],
+                          onSubmit: (_) async {},
+                        );
+                        if (result != null && mounted) {
+                          setState(
+                            () => assignments[str(r['id'])]!['expires_at'] =
+                                result['expires_at'],
+                          );
+                        }
+                      },
+              ),
+          ],
         ),
+      ),
   ];
 
   Widget _saveButton() => FilledButton(
@@ -156,7 +215,7 @@ class _UserRolesPageState extends State<UserRolesPage> {
               contentPadding: EdgeInsets.zero,
               title: Text('Associative roles'),
               subtitle: Text(
-                'Assign privilege packs with an optional expiry date.',
+                'Assign roles with an optional expiry and a one-time points award.',
               ),
             ),
           ),

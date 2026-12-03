@@ -123,6 +123,12 @@ class _MaterialToolsState extends State<MaterialTools> {
   bool busy = false;
   Json get m => widget.material;
   Json get file => asMap(m['file_data']);
+
+  bool get _looksPdf {
+    final name = '${file['name'] ?? file['link'] ?? ''}'.toLowerCase();
+    final mime = '${file['mime_type'] ?? ''}'.toLowerCase();
+    return mime.contains('pdf') || name.contains('.pdf');
+  }
   Future<void> _scan() async {
     setState(() => busy = true);
     final fileId = file['id'] ?? m['file_id'] ?? m['file'];
@@ -157,6 +163,74 @@ class _MaterialToolsState extends State<MaterialTools> {
         throw ApiException(408, 'Scan is still running on the server. Refresh in a minute.');
       },
       success: 'File scan completed',
+    )) {
+      await widget.onChanged();
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  /// One tap: verify → stamp with the default template → assign → delete original.
+  Future<void> _verifyStampAssign() async {
+    final materialId = m['id'];
+    if (materialId == null || file.isEmpty || truthy(m['is_stamped'])) return;
+    if (!await confirmDialog(
+      context,
+      title: 'Verify, stamp & assign?',
+      message:
+          'This verifies the material, stamps it with the default template, assigns the stamped PDF to students, and deletes the original file.',
+      destructive: true,
+      confirmLabel: 'Verify & assign',
+    )) {
+      return;
+    }
+    if (!mounted) return;
+    setState(() => busy = true);
+    if (await runAction(
+      context,
+      () async {
+        if (!truthy(m['is_verified'])) {
+          await api.put('materials/$materialId/verify', {'is_verified': true});
+        }
+        final queued = asMap(await api.post('materials/$materialId/stamp', {}));
+        final jobId = queued['job_id'];
+        Json stampedFile = {};
+        if (jobId != null) {
+          final sizeBytes = num.tryParse('${file['size_bytes'] ?? ''}');
+          final attempts = jobPollMaxAttempts(JobPollKind.stamp, sizeBytes);
+          for (var i = 0; i < attempts; i++) {
+            await Future<void>.delayed(
+              Duration(
+                milliseconds: jobPollDelayMs(i, JobPollKind.stamp, sizeBytes),
+              ),
+            );
+            final status = asMap(
+              await api.get('materials/$materialId/stamp-jobs/$jobId'),
+            );
+            stampedFile = asMap(status['stamped_file']);
+            if (status['status'] == 'failed') {
+              throw ApiException(
+                422,
+                '${status['error'] ?? 'Stamp job failed.'}',
+              );
+            }
+            if (status['finished'] == true || status['status'] == 'succeeded') {
+              break;
+            }
+          }
+        }
+        final stampedId = stampedFile['id'];
+        if (stampedId == null) {
+          throw ApiException(
+            422,
+            'Stamp finished without a stamped file. Assign a stamped variant manually.',
+          );
+        }
+        await api.post(
+          'materials/$materialId/stamped-files/$stampedId/assign',
+          {'keep_original': false},
+        );
+      },
+      success: 'Verified, stamped and assigned. Original deleted.',
     )) {
       await widget.onChanged();
     }
@@ -415,6 +489,18 @@ class _MaterialToolsState extends State<MaterialTools> {
             spacing: 8,
             runSpacing: 8,
             children: [
+              FilledButton.icon(
+                onPressed:
+                    busy ||
+                        file.isEmpty ||
+                        !_looksPdf ||
+                        m['material_request_id'] != null ||
+                        truthy(m['is_stamped'])
+                    ? null
+                    : _verifyStampAssign,
+                icon: const Icon(Icons.verified_outlined),
+                label: const Text('Verify – Stamp & Assign'),
+              ),
               OutlinedButton.icon(
                 onPressed: busy || file.isEmpty ? null : _scan,
                 icon: const Icon(Icons.security_outlined),

@@ -13,6 +13,7 @@ import '../points/points_pages.dart';
 import 'user_activities_page.dart';
 import 'user_form.dart';
 import 'user_roles_page.dart';
+import 'user_form_responses.dart';
 import 'whatsapp_link.dart';
 import '../points/point_overrides_page.dart';
 
@@ -54,7 +55,7 @@ class _UserManagePageState extends State<UserManagePage> {
   bool loading = true;
   String? error;
   bool busy = false;
-  String tab = 'details';
+  String tab = 'profile';
 
   @override
   void initState() {
@@ -243,9 +244,10 @@ class _UserManagePageState extends State<UserManagePage> {
             onSelected: (v) => switch (v) {
               'photo' => _avatar(false),
               'remove_photo' => _avatar(true),
-              'roles' => isAdmin
-                  ? push(context, UserRolesPage(userId: widget.userId))
-                  : setState(() => tab = 'associative'),
+              'roles' =>
+                isAdmin
+                    ? push(context, UserRolesPage(userId: widget.userId))
+                    : setState(() => tab = 'associative'),
               'effective' => push(
                 context,
                 EffectivePointsPage(userId: widget.userId),
@@ -328,34 +330,34 @@ class _UserManagePageState extends State<UserManagePage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _ProfileHero(user: user),
-                if (!isAdmin) ...[
-                  const SizedBox(height: 14),
-                  SizedBox(
-                    width: double.infinity,
-                    child: SegmentedButton<String>(
-                      segments: const [
-                        ButtonSegment(
-                          value: 'details',
-                          icon: Icon(Icons.person_outline_rounded),
-                          label: Text('Details'),
-                        ),
-                        ButtonSegment(
-                          value: 'permissions',
-                          icon: Icon(Icons.rule_rounded),
-                          label: Text('Permissions'),
-                        ),
-                        ButtonSegment(
-                          value: 'associative',
-                          icon: Icon(Icons.badge_outlined),
-                          label: Text('Roles'),
-                          tooltip: 'Associative roles',
-                        ),
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    for (final section in <(String, String)>[
+                      ('profile', 'Profile'),
+                      (
+                        'academic',
+                        str(user['role']) == 'student'
+                            ? 'Academic'
+                            : 'Role details',
+                      ),
+                      ('account', 'Account'),
+                      ('points', 'Points'),
+                      ('forms', 'Forms'),
+                      if (!isAdmin) ...[
+                        ('permissions', 'Permissions'),
+                        ('associative', 'Roles'),
                       ],
-                      selected: {tab},
-                      onSelectionChanged: (s) => setState(() => tab = s.first),
-                    ),
-                  ),
-                ],
+                    ])
+                      ChoiceChip(
+                        label: Text(section.$2),
+                        selected: tab == section.$1,
+                        onSelected: (_) => setState(() => tab = section.$1),
+                      ),
+                  ],
+                ),
               ],
             ),
       children: user.isEmpty
@@ -368,7 +370,17 @@ class _UserManagePageState extends State<UserManagePage> {
               ),
             ]
           : tab == 'associative' && !isAdmin
-          ? [UserRolesPage(userId: widget.userId, embedded: true)]
+          ? [
+              UserRolesPage(
+                userId: widget.userId,
+                embedded: true,
+                onUpdated: (balance) {
+                  if (mounted) setState(() => user['points_balance'] = balance);
+                },
+              ),
+            ]
+          : tab == 'forms'
+          ? [UserFormResponses(userId: widget.userId)]
           : _details(context),
     );
   }
@@ -385,124 +397,131 @@ class _UserManagePageState extends State<UserManagePage> {
 
     final points = user['points_balance'] ?? user['points'] ?? 0;
     return [
-      Panel(
-        child: Column(
-          children: [
-            Row(
-              children: [
-                const IconBadge(Icons.manage_accounts_rounded),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    'Account controls',
-                    style: context.text.titleMedium,
-                  ),
-                ),
-                if (busy)
-                  const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Account status'),
-              subtitle: const Text('Active, inactive, banned or pending'),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
+      if (tab == 'account')
+        Panel(
+          child: Column(
+            children: [
+              Row(
                 children: [
-                  Pill.status(str(user['status'], 'pending')),
-                  const Icon(Icons.chevron_right_rounded),
-                ],
-              ),
-              onTap: busy ? null : _setStatus,
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Verified'),
-              subtitle: const Text(
-                'Shows a verified badge and unlocks verified-only actions',
-              ),
-              value: truthy(user['is_verified']),
-              onChanged: busy ? null : _setVerified,
-            ),
-          ],
-        ),
-      ),
-      Panel(
-        child: Row(
-          children: [
-            const IconBadge(Icons.stars_rounded, tone: Tone.warning),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('$points', style: context.text.headlineSmall),
-                  Text(
-                    'Points balance',
-                    style: context.text.bodySmall?.copyWith(
-                      color: context.colors.onSurfaceVariant,
+                  const IconBadge(Icons.manage_accounts_rounded),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Account controls',
+                      style: context.text.titleMedium,
                     ),
                   ),
+                  if (busy)
+                    const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
                 ],
               ),
+              const SizedBox(height: 8),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Account status'),
+                subtitle: const Text('Active, inactive, banned or pending'),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Pill.status(str(user['status'], 'pending')),
+                    const Icon(Icons.chevron_right_rounded),
+                  ],
+                ),
+                onTap: busy ? null : _setStatus,
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Verified'),
+                subtitle: const Text(
+                  'Shows a verified badge and unlocks verified-only actions',
+                ),
+                value: truthy(user['is_verified']),
+                onChanged: busy ? null : _setVerified,
+              ),
+            ],
+          ),
+        ),
+      if (tab == 'points')
+        Panel(
+          child: Row(
+            children: [
+              const IconBadge(Icons.stars_rounded, tone: Tone.warning),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('$points', style: context.text.headlineSmall),
+                    Text(
+                      'Points balance',
+                      style: context.text.bodySmall?.copyWith(
+                        color: context.colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton.filledTonal(
+                tooltip: 'Debit',
+                onPressed: () async {
+                  if (await showPointAdjust(
+                    context,
+                    credit: false,
+                    userId: widget.userId,
+                  )) {
+                    _load();
+                  }
+                },
+                icon: const Icon(Icons.remove_rounded),
+              ),
+              const SizedBox(width: 6),
+              IconButton.filled(
+                tooltip: 'Credit',
+                onPressed: () async {
+                  if (await showPointAdjust(
+                    context,
+                    credit: true,
+                    userId: widget.userId,
+                  )) {
+                    _load();
+                  }
+                },
+                icon: const Icon(Icons.add_rounded),
+              ),
+            ],
+          ),
+        ),
+      if (tab == 'profile')
+        DetailCard(
+          title: 'Profile',
+          children: [
+            KV('Name', str(user['name'])),
+            KV('Email', str(user['email'])),
+            if (str(user['username']).isNotEmpty)
+              KV('Username', '@${user['username']}'),
+            KV(
+              'Mobile',
+              str(user['mobile']),
+              trailing: WhatsAppButton(str(user['mobile'])),
             ),
-            IconButton.filledTonal(
-              tooltip: 'Debit',
-              onPressed: () async {
-                if (await showPointAdjust(
-                  context,
-                  credit: false,
-                  userId: widget.userId,
-                )) {
-                  _load();
-                }
-              },
-              icon: const Icon(Icons.remove_rounded),
-            ),
-            const SizedBox(width: 6),
-            IconButton.filled(
-              tooltip: 'Credit',
-              onPressed: () async {
-                if (await showPointAdjust(
-                  context,
-                  credit: true,
-                  userId: widget.userId,
-                )) {
-                  _load();
-                }
-              },
-              icon: const Icon(Icons.add_rounded),
-            ),
+            if (user['dob'] != null) KV('Date of birth', fmtDate(user['dob'])),
+            if (str(user['address']).isNotEmpty)
+              KV('Address', str(user['address'])),
+            if (str(user['city']).isNotEmpty || str(user['country']).isNotEmpty)
+              KV(
+                'Location',
+                [
+                  str(user['city']),
+                  str(user['country']),
+                ].where((e) => e.isNotEmpty).join(', '),
+              ),
           ],
         ),
-      ),
-      DetailCard(
-        title: 'Profile',
-        children: [
-          KV('Name', str(user['name'])),
-          KV('Email', str(user['email'])),
-          if (str(user['username']).isNotEmpty)
-            KV('Username', '@${user['username']}'),
-          KV('Mobile', str(user['mobile']), trailing: WhatsAppButton(str(user['mobile']))),
-          if (user['dob'] != null) KV('Date of birth', fmtDate(user['dob'])),
-          if (str(user['address']).isNotEmpty)
-            KV('Address', str(user['address'])),
-          if (str(user['city']).isNotEmpty || str(user['country']).isNotEmpty)
-            KV(
-              'Location',
-              [
-                str(user['city']),
-                str(user['country']),
-              ].where((e) => e.isNotEmpty).join(', '),
-            ),
-        ],
-      ),
-      if (role == 'student' && sp.isNotEmpty)
+      if (tab == 'academic' && role == 'student' && sp.isNotEmpty)
         DetailCard(
           title: 'Student profile',
           children: [
@@ -524,7 +543,7 @@ class _UserManagePageState extends State<UserManagePage> {
               KV('Admission year', '${sp['admission_year']}'),
           ],
         )
-      else
+      else if (tab == 'academic' && role != 'student')
         DetailCard(
           title: 'Role',
           children: [
@@ -546,38 +565,49 @@ class _UserManagePageState extends State<UserManagePage> {
               KV('Semester', str(user['semester'])),
           ],
         ),
-      DetailCard(
-        title: 'Record',
-        children: [
-          KV('User ID', '${user['id'] ?? widget.userId}'),
-          KV('Signup source', _signupSourceLabel(user)),
-          KV('Created', fmtDate(user['created_at'], time: true)),
-          KV('Updated', fmtDate(user['updated_at'], time: true)),
-        ],
-      ),
-      ActionRow(
-        children: [
-          OutlinedButton.icon(
-            onPressed: () =>
-                push(context, UserActivitiesPage(userId: widget.userId)),
-            icon: const Icon(Icons.history_rounded),
-            label: const Text('Activities'),
-          ),
-          OutlinedButton.icon(
-            onPressed: _resetPassword,
-            icon: const Icon(Icons.lock_reset_rounded),
-            label: const Text('Reset password'),
-          ),
-          OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              foregroundColor: context.tones.danger,
-            ),
-            onPressed: _delete,
-            icon: const Icon(Icons.delete_outline_rounded),
-            label: const Text('Delete'),
-          ),
-        ],
-      ),
+      if (tab == 'academic' && role == 'student' && sp.isEmpty)
+        const EmptyState(
+          icon: Icons.school_outlined,
+          title: 'No academic details yet',
+          message: 'Edit the user to add their academic information.',
+        ),
+      if (tab == 'account')
+        DetailCard(
+          title: 'Record',
+          children: [
+            KV('User ID', '${user['id'] ?? widget.userId}'),
+            KV('Signup source', _signupSourceLabel(user)),
+            KV('Created', fmtDate(user['created_at'], time: true)),
+            KV('Updated', fmtDate(user['updated_at'], time: true)),
+          ],
+        ),
+      if (tab == 'profile' || tab == 'account')
+        ActionRow(
+          children: [
+            if (tab == 'profile')
+              OutlinedButton.icon(
+                onPressed: () =>
+                    push(context, UserActivitiesPage(userId: widget.userId)),
+                icon: const Icon(Icons.history_rounded),
+                label: const Text('Activities'),
+              ),
+            if (tab == 'account')
+              OutlinedButton.icon(
+                onPressed: _resetPassword,
+                icon: const Icon(Icons.lock_reset_rounded),
+                label: const Text('Reset password'),
+              ),
+            if (tab == 'account')
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: context.tones.danger,
+                ),
+                onPressed: _delete,
+                icon: const Icon(Icons.delete_outline_rounded),
+                label: const Text('Delete'),
+              ),
+          ],
+        ),
     ];
   }
 }

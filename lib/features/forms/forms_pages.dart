@@ -7,6 +7,7 @@ import '../../widgets/dialogs.dart';
 import '../../widgets/forms.dart';
 import '../../widgets/paged_list.dart';
 import '../../widgets/ui.dart';
+import 'response_user_dialog.dart';
 
 String _shareUrl(Json f) {
   final path = str(f['share_path'], '/student/forms/${f['slug']}');
@@ -82,11 +83,11 @@ class FormsPage extends StatelessWidget {
       ].join(' · '),
       pills: [
         Pill.status(str(f['status'], 'draft')),
-        Pill(str(f['visibility']) == 'private' ? 'Private' : 'Public', dense: true),
         Pill(
-          str(f['auth_mode']) == 'anyone' ? 'Anyone' : 'Login',
+          str(f['visibility']) == 'private' ? 'Private' : 'Public',
           dense: true,
         ),
+        Pill(str(f['auth_mode']) == 'anyone' ? 'Anyone' : 'Login', dense: true),
       ],
       onTap: () async {
         await push(context, FormDetailPage(id: f['id'], initial: f));
@@ -167,16 +168,20 @@ Future<void> _createForm(BuildContext context) async {
       final banner = str(body['banner_image_url']).trim();
       body['banner_image_url'] = banner.isEmpty ? null : banner;
       body['images'] = _normalizeFormImages(body['images']);
-      final res = asMap(unwrap(await api.post('admin/forms', {
-        ...body,
-        'fields': [
-          {
-            'label': 'Your response',
-            'type': 'short_text',
-            'required': true,
-          }
-        ],
-      })));
+      final res = asMap(
+        unwrap(
+          await api.post('admin/forms', {
+            ...body,
+            'fields': [
+              {
+                'label': 'Your response',
+                'type': 'short_text',
+                'required': true,
+              },
+            ],
+          }),
+        ),
+      );
       newId = res['id'] ?? dig(res, 'data.id');
     },
   );
@@ -254,17 +259,15 @@ class _FormDetailPageState extends State<FormDetailPage> {
           'Other images',
           type: FieldType.gallery,
           folder: 'forms/gallery',
-          helper: 'Saved images stay. New images are added when you save (max 12).',
+          helper:
+              'Saved images stay. New images are added when you save (max 12).',
         ),
       ],
       submitLabel: 'Save images',
       onSubmit: (v) async {
         final banner = str(v['banner_image_url']).trim();
         final added = _normalizeFormImages(v['images']);
-        final merged = <Map<String, dynamic>>[
-          ...existing,
-          ...added,
-        ];
+        final merged = <Map<String, dynamic>>[...existing, ...added];
         final seen = <String>{};
         final images = <Map<String, dynamic>>[];
         for (final img in merged) {
@@ -346,14 +349,18 @@ class _FormDetailPageState extends State<FormDetailPage> {
                             fit: BoxFit.cover,
                             errorBuilder: (_, _, _) => const SizedBox(
                               height: 80,
-                              child: Center(child: Icon(Icons.broken_image_outlined)),
+                              child: Center(
+                                child: Icon(Icons.broken_image_outlined),
+                              ),
                             ),
                           ),
                         ),
                         const SizedBox(height: 8),
                       ],
                       if (gallery.isNotEmpty)
-                        Text('${gallery.length} gallery image${gallery.length == 1 ? '' : 's'}'),
+                        Text(
+                          '${gallery.length} gallery image${gallery.length == 1 ? '' : 's'}',
+                        ),
                     ],
                     const SizedBox(height: 8),
                     OutlinedButton.icon(
@@ -371,7 +378,10 @@ class _FormDetailPageState extends State<FormDetailPage> {
                     KV('Auth', pretty(f['auth_mode'])),
                     KV('Responses', pretty(f['response_mode'])),
                     KV('Expires', fmtDate(f['expires_at'], time: true)),
-                    KV('Fields', '${(f['fields'] as List? ?? const []).length}'),
+                    KV(
+                      'Fields',
+                      '${(f['fields'] as List? ?? const []).length}',
+                    ),
                   ],
                 ),
                 Wrap(
@@ -380,7 +390,9 @@ class _FormDetailPageState extends State<FormDetailPage> {
                   children: [
                     for (final s in const ['draft', 'published', 'unpublished'])
                       OutlinedButton(
-                        onPressed: str(f['status']) == s ? null : () => _setStatus(s),
+                        onPressed: str(f['status']) == s
+                            ? null
+                            : () => _setStatus(s),
                         child: Text(pretty(s)),
                       ),
                   ],
@@ -398,10 +410,26 @@ class _FormDetailPageState extends State<FormDetailPage> {
                     (r) => RecordTile(
                       title: personName(
                         r['user'],
-                        str(r['submitter_name'], r['user_id'] != null ? 'User #${r['user_id']}' : 'Guest'),
+                        str(
+                          r['submitter_name'],
+                          r['user_id'] != null
+                              ? 'User #${r['user_id']}'
+                              : 'Guest',
+                        ),
                       ),
                       subtitle: str(r['answers']),
                       meta: fmtDate(r['created_at'], time: true),
+                      onTap:
+                          r['user'] != null &&
+                              (r['user_id'] ?? asMap(r['user'])['id']) != null
+                          ? () => showResponseUser(
+                              context,
+                              r['user_id'] ?? asMap(r['user'])['id'],
+                            )
+                          : null,
+                      trailing: r['user'] != null
+                          ? const Icon(Icons.person_search_outlined)
+                          : null,
                     ),
                   ),
               ],

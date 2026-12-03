@@ -138,6 +138,8 @@ void main() {
     expect(find.text('College Manager'), findsOneWidget);
     await tester.tap(find.widgetWithText(SwitchListTile, 'College Manager'));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Save assignments'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Save assignments'));
     await tester.pumpAndSettle();
     expect(saved!.url.path, '/api/admin/users/60/associative-roles');
