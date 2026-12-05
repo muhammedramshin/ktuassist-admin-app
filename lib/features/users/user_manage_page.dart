@@ -50,17 +50,93 @@ class UserManagePage extends StatefulWidget {
   State<UserManagePage> createState() => _UserManagePageState();
 }
 
-class _UserManagePageState extends State<UserManagePage> {
+class _UserManagePageState extends State<UserManagePage>
+    with SingleTickerProviderStateMixin {
   Json user = {};
   bool loading = true;
   String? error;
   bool busy = false;
   String tab = 'profile';
+  TabController? _tabController;
+  List<(String, String)> _sections = const [];
 
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _tabController?.dispose();
+    super.dispose();
+  }
+
+  List<(String, String)> _sectionsFor(bool isAdmin) => <(String, String)>[
+    ('profile', 'Profile'),
+    ('academic', str(user['role']) == 'student' ? 'Academic' : 'Role details'),
+    ('account', 'Account'),
+    ('points', 'Points'),
+    ('forms', 'Forms'),
+    if (!isAdmin) ...[('permissions', 'Permissions'), ('associative', 'Roles')],
+  ];
+
+  /// Keep one TabController whose length matches the visible sections
+  /// (admins see fewer tabs). Selecting a tab keeps [tab] in sync.
+  TabController _ensureTabController(List<(String, String)> sections) {
+    _sections = sections;
+    final existing = _tabController;
+    if (existing != null && existing.length == sections.length) {
+      return existing;
+    }
+    final previous = existing?.index ?? sections.indexWhere((s) => s.$1 == tab);
+    existing?.dispose();
+    final controller = TabController(
+      length: sections.length,
+      vsync: this,
+      initialIndex: previous.clamp(0, sections.length - 1),
+    );
+    controller.addListener(() {
+      if (!mounted || controller.indexIsChanging) return;
+      final i = controller.index;
+      if (i < _sections.length && tab != _sections[i].$1) {
+        setState(() => tab = _sections[i].$1);
+      }
+    });
+    _tabController = controller;
+    tab = sections[controller.index].$1;
+    return controller;
+  }
+
+  void _goToSection(String id) {
+    final index = _sections.indexWhere((s) => s.$1 == id);
+    if (index >= 0) _tabController?.animateTo(index);
+  }
+
+  List<Widget> _sectionChildren(BuildContext context, String id, bool isAdmin) {
+    if (id == 'permissions' && !isAdmin) {
+      return [
+        _PermissionsTab(
+          userId: widget.userId,
+          onUser: (u) => setState(() => user.addAll(u)),
+        ),
+      ];
+    }
+    if (id == 'associative' && !isAdmin) {
+      return [
+        UserRolesPage(
+          userId: widget.userId,
+          embedded: true,
+          onUpdated: (balance) {
+            if (mounted) setState(() => user['points_balance'] = balance);
+          },
+        ),
+      ];
+    }
+    if (id == 'forms') {
+      return [UserFormResponses(userId: widget.userId)];
+    }
+    return _details(context, section: id);
   }
 
   Future<void> _load() async {
@@ -221,171 +297,165 @@ class _UserManagePageState extends State<UserManagePage> {
   @override
   Widget build(BuildContext context) {
     final isAdmin = user['role'] == 'admin';
-    return AppPage(
-      title: personName(user, 'User'),
-      loading: loading,
-      error: error,
-      onRetry: _load,
-      onRefresh: _load,
-      actions: [
-        if (user.isNotEmpty)
-          IconButton(
-            tooltip: 'Edit user',
-            icon: const Icon(Icons.edit_outlined),
-            onPressed: () async {
-              if (await showUserForm(context, user: user) && context.mounted) {
-                toast(context, 'User updated');
-                _load();
-              }
-            },
-          ),
-        if (user.isNotEmpty)
-          PopupMenuButton<String>(
-            onSelected: (v) => switch (v) {
-              'photo' => _avatar(false),
-              'remove_photo' => _avatar(true),
-              'roles' =>
-                isAdmin
-                    ? push(context, UserRolesPage(userId: widget.userId))
-                    : setState(() => tab = 'associative'),
-              'effective' => push(
-                context,
-                EffectivePointsPage(userId: widget.userId),
+    final pageActions = <Widget>[
+      if (user.isNotEmpty)
+        IconButton(
+          tooltip: 'Edit user',
+          icon: const Icon(Icons.edit_outlined),
+          onPressed: () async {
+            if (await showUserForm(context, user: user) && context.mounted) {
+              toast(context, 'User updated');
+              _load();
+            }
+          },
+        ),
+      if (user.isNotEmpty)
+        PopupMenuButton<String>(
+          onSelected: (v) => switch (v) {
+            'photo' => _avatar(false),
+            'remove_photo' => _avatar(true),
+            'roles' =>
+              isAdmin
+                  ? push(context, UserRolesPage(userId: widget.userId))
+                  : _goToSection('associative'),
+            'effective' => push(
+              context,
+              EffectivePointsPage(userId: widget.userId),
+            ),
+            'password' => _resetPassword(),
+            'activities' => push(
+              context,
+              UserActivitiesPage(userId: widget.userId),
+            ),
+            'transactions' => push(
+              context,
+              PointTransactionsPage(userId: widget.userId),
+            ),
+            'delete' => _delete(),
+            _ => null,
+          },
+          itemBuilder: (_) => const [
+            PopupMenuItem(
+              value: 'photo',
+              child: ListTile(
+                leading: Icon(Icons.add_a_photo_outlined),
+                title: Text('Change profile photo'),
               ),
-              'password' => _resetPassword(),
-              'activities' => push(
-                context,
-                UserActivitiesPage(userId: widget.userId),
+            ),
+            PopupMenuItem(
+              value: 'remove_photo',
+              child: ListTile(
+                leading: Icon(Icons.person_remove_outlined),
+                title: Text('Remove profile photo'),
               ),
-              'transactions' => push(
-                context,
-                PointTransactionsPage(userId: widget.userId),
+            ),
+            PopupMenuItem(
+              value: 'roles',
+              child: ListTile(
+                leading: Icon(Icons.badge_outlined),
+                title: Text('Roles & badges'),
               ),
-              'delete' => _delete(),
-              _ => null,
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(
-                value: 'photo',
-                child: ListTile(
-                  leading: Icon(Icons.add_a_photo_outlined),
-                  title: Text('Change profile photo'),
-                ),
+            ),
+            PopupMenuItem(
+              value: 'effective',
+              child: ListTile(
+                leading: Icon(Icons.toll_outlined),
+                title: Text('Effective points'),
               ),
-              PopupMenuItem(
-                value: 'remove_photo',
-                child: ListTile(
-                  leading: Icon(Icons.person_remove_outlined),
-                  title: Text('Remove profile photo'),
-                ),
+            ),
+            PopupMenuItem(
+              value: 'password',
+              child: ListTile(
+                leading: Icon(Icons.lock_reset_rounded),
+                title: Text('Reset password'),
               ),
-              PopupMenuItem(
-                value: 'roles',
-                child: ListTile(
-                  leading: Icon(Icons.badge_outlined),
-                  title: Text('Roles & badges'),
-                ),
+            ),
+            PopupMenuItem(
+              value: 'activities',
+              child: ListTile(
+                leading: Icon(Icons.history_rounded),
+                title: Text('View activities'),
               ),
-              PopupMenuItem(
-                value: 'effective',
-                child: ListTile(
-                  leading: Icon(Icons.toll_outlined),
-                  title: Text('Effective points'),
-                ),
+            ),
+            PopupMenuItem(
+              value: 'transactions',
+              child: ListTile(
+                leading: Icon(Icons.receipt_long_rounded),
+                title: Text('Point transactions'),
               ),
-              PopupMenuItem(
-                value: 'password',
-                child: ListTile(
-                  leading: Icon(Icons.lock_reset_rounded),
-                  title: Text('Reset password'),
-                ),
+            ),
+            PopupMenuItem(
+              value: 'delete',
+              child: ListTile(
+                leading: Icon(Icons.delete_outline_rounded),
+                title: Text('Delete user'),
               ),
-              PopupMenuItem(
-                value: 'activities',
-                child: ListTile(
-                  leading: Icon(Icons.history_rounded),
-                  title: Text('View activities'),
-                ),
+            ),
+          ],
+        ),
+    ];
+    if (loading || error != null || user.isEmpty) {
+      return AppPage(
+        title: personName(user, 'User'),
+        loading: loading,
+        error: error,
+        onRetry: _load,
+        onRefresh: _load,
+        actions: pageActions,
+      );
+    }
+    final sections = _sectionsFor(isAdmin);
+    final controller = _ensureTabController(sections);
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          personName(user, 'User'),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        actions: [...pageActions, const SizedBox(width: 8)],
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1100),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: _ProfileHero(user: user),
               ),
-              PopupMenuItem(
-                value: 'transactions',
-                child: ListTile(
-                  leading: Icon(Icons.receipt_long_rounded),
-                  title: Text('Point transactions'),
-                ),
+              TabBar(
+                controller: controller,
+                isScrollable: true,
+                tabAlignment: TabAlignment.start,
+                tabs: [for (final s in sections) Tab(text: s.$2)],
               ),
-              PopupMenuItem(
-                value: 'delete',
-                child: ListTile(
-                  leading: Icon(Icons.delete_outline_rounded),
-                  title: Text('Delete user'),
+              Expanded(
+                child: TabBarView(
+                  controller: controller,
+                  children: [
+                    for (final s in sections)
+                      RefreshIndicator(
+                        onRefresh: _load,
+                        child: ListView(
+                          key: PageStorageKey(s.$1),
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+                          children: _sectionChildren(context, s.$1, isAdmin),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ],
           ),
-      ],
-      header: user.isEmpty
-          ? null
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _ProfileHero(user: user),
-                const SizedBox(height: 14),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    for (final section in <(String, String)>[
-                      ('profile', 'Profile'),
-                      (
-                        'academic',
-                        str(user['role']) == 'student'
-                            ? 'Academic'
-                            : 'Role details',
-                      ),
-                      ('account', 'Account'),
-                      ('points', 'Points'),
-                      ('forms', 'Forms'),
-                      if (!isAdmin) ...[
-                        ('permissions', 'Permissions'),
-                        ('associative', 'Roles'),
-                      ],
-                    ])
-                      ChoiceChip(
-                        label: Text(section.$2),
-                        selected: tab == section.$1,
-                        onSelected: (_) => setState(() => tab = section.$1),
-                      ),
-                  ],
-                ),
-              ],
-            ),
-      children: user.isEmpty
-          ? []
-          : tab == 'permissions' && !isAdmin
-          ? [
-              _PermissionsTab(
-                userId: widget.userId,
-                onUser: (u) => setState(() => user.addAll(u)),
-              ),
-            ]
-          : tab == 'associative' && !isAdmin
-          ? [
-              UserRolesPage(
-                userId: widget.userId,
-                embedded: true,
-                onUpdated: (balance) {
-                  if (mounted) setState(() => user['points_balance'] = balance);
-                },
-              ),
-            ]
-          : tab == 'forms'
-          ? [UserFormResponses(userId: widget.userId)]
-          : _details(context),
+        ),
+      ),
     );
   }
 
-  List<Widget> _details(BuildContext context) {
+  List<Widget> _details(BuildContext context, {String? section}) {
+    final active = section ?? tab;
     final role = str(user['role'], 'user');
     final sp = asMap(user['student_profile']);
     String named(String key) {
@@ -397,7 +467,7 @@ class _UserManagePageState extends State<UserManagePage> {
 
     final points = user['points_balance'] ?? user['points'] ?? 0;
     return [
-      if (tab == 'account')
+      if (active == 'account')
         Panel(
           child: Column(
             children: [
@@ -445,7 +515,7 @@ class _UserManagePageState extends State<UserManagePage> {
             ],
           ),
         ),
-      if (tab == 'points')
+      if (active == 'points')
         Panel(
           child: Row(
             children: [
@@ -495,7 +565,7 @@ class _UserManagePageState extends State<UserManagePage> {
             ],
           ),
         ),
-      if (tab == 'profile')
+      if (active == 'profile')
         DetailCard(
           title: 'Profile',
           children: [
@@ -521,7 +591,7 @@ class _UserManagePageState extends State<UserManagePage> {
               ),
           ],
         ),
-      if (tab == 'academic' && role == 'student' && sp.isNotEmpty)
+      if (active == 'academic' && role == 'student' && sp.isNotEmpty)
         DetailCard(
           title: 'Student profile',
           children: [
@@ -543,7 +613,7 @@ class _UserManagePageState extends State<UserManagePage> {
               KV('Admission year', '${sp['admission_year']}'),
           ],
         )
-      else if (tab == 'academic' && role != 'student')
+      else if (active == 'academic' && role != 'student')
         DetailCard(
           title: 'Role',
           children: [
@@ -565,13 +635,13 @@ class _UserManagePageState extends State<UserManagePage> {
               KV('Semester', str(user['semester'])),
           ],
         ),
-      if (tab == 'academic' && role == 'student' && sp.isEmpty)
+      if (active == 'academic' && role == 'student' && sp.isEmpty)
         const EmptyState(
           icon: Icons.school_outlined,
           title: 'No academic details yet',
           message: 'Edit the user to add their academic information.',
         ),
-      if (tab == 'account')
+      if (active == 'account')
         DetailCard(
           title: 'Record',
           children: [
@@ -581,23 +651,23 @@ class _UserManagePageState extends State<UserManagePage> {
             KV('Updated', fmtDate(user['updated_at'], time: true)),
           ],
         ),
-      if (tab == 'profile' || tab == 'account')
+      if (active == 'profile' || active == 'account')
         ActionRow(
           children: [
-            if (tab == 'profile')
+            if (active == 'profile')
               OutlinedButton.icon(
                 onPressed: () =>
                     push(context, UserActivitiesPage(userId: widget.userId)),
                 icon: const Icon(Icons.history_rounded),
                 label: const Text('Activities'),
               ),
-            if (tab == 'account')
+            if (active == 'account')
               OutlinedButton.icon(
                 onPressed: _resetPassword,
                 icon: const Icon(Icons.lock_reset_rounded),
                 label: const Text('Reset password'),
               ),
-            if (tab == 'account')
+            if (active == 'account')
               OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(
                   foregroundColor: context.tones.danger,
