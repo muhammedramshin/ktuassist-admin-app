@@ -611,6 +611,10 @@ class _UserManagePageState extends State<UserManagePage>
               KV('Academic status', pretty(sp['academic_status'])),
             if (sp['admission_year'] != null)
               KV('Admission year', '${sp['admission_year']}'),
+            KV(
+              'Aura points',
+              '${toNum(sp['aura_points'])?.toInt() ?? 0}',
+            ),
           ],
         )
       else if (active == 'academic' && role != 'student')
