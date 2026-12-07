@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:intl/intl.dart';
 
@@ -271,6 +272,23 @@ class _UserManagePageState extends State<UserManagePage>
       }),
     );
     if (saved != null && mounted) toast(context, 'Password reset successfully');
+  }
+
+  String _referralCode(Json u) => str(u['referral_code']).trim().toUpperCase();
+
+  String _referralLink(Json u) {
+    final code = _referralCode(u);
+    if (code.isEmpty) return '';
+    return Uri.https('app.ktuassist.in', '/join', {'ref': code}).toString();
+  }
+
+  Future<void> _copyReferral(
+    BuildContext context,
+    String value,
+    String message,
+  ) async {
+    await Clipboard.setData(ClipboardData(text: value));
+    if (context.mounted) toast(context, message);
   }
 
   Future<void> _delete() async {
@@ -579,6 +597,37 @@ class _UserManagePageState extends State<UserManagePage>
               trailing: WhatsAppButton(str(user['mobile'])),
             ),
             if (user['dob'] != null) KV('Date of birth', fmtDate(user['dob'])),
+            KV(
+              'Referral code',
+              _referralCode(user).isEmpty ? '—' : _referralCode(user),
+              mono: _referralCode(user).isNotEmpty,
+              trailing: _referralCode(user).isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Copy code',
+                      onPressed: () => _copyReferral(
+                        context,
+                        _referralCode(user),
+                        'Referral code copied',
+                      ),
+                      icon: const Icon(Icons.copy_rounded, size: 18),
+                    ),
+            ),
+            if (_referralLink(user).isNotEmpty)
+              KV(
+                'Referral link',
+                _referralLink(user),
+                mono: true,
+                trailing: IconButton(
+                  tooltip: 'Copy link',
+                  onPressed: () => _copyReferral(
+                    context,
+                    _referralLink(user),
+                    'Referral link copied',
+                  ),
+                  icon: const Icon(Icons.link_rounded, size: 18),
+                ),
+              ),
             if (str(user['address']).isNotEmpty)
               KV('Address', str(user['address'])),
             if (str(user['city']).isNotEmpty || str(user['country']).isNotEmpty)

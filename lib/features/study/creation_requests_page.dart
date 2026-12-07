@@ -50,6 +50,18 @@ class _CreationRequestsPageState extends State<CreationRequestsPage> {
     return name.isNotEmpty ? name : (code.isNotEmpty ? code : '—');
   }
 
+  static String statusOf(Json r) {
+    final status = str(r['status']).toLowerCase();
+    if (status.isNotEmpty) {
+      if (status == 'approved') return 'created';
+      if (status == 'declined') return 'rejected';
+      return status;
+    }
+    if (truthy(r['is_deleted'])) return 'rejected';
+    if (truthy(r['is_created'])) return 'created';
+    return 'pending';
+  }
+
   Future<void> _createSubject(Json r) async {
     final m = {...metaOf(r), ...r};
     dynamic id(dynamic v) => v == null || v == '' ? null : (int.tryParse('$v') ?? v);
@@ -72,14 +84,14 @@ class _CreationRequestsPageState extends State<CreationRequestsPage> {
         'is_active': true,
       },
       submitLabel: 'Create subject',
-      onSubmit: (v) => api.post('create_subject', SubjectsPage.payload(v)),
+      onSubmit: (v) => api.post('create_subject', {
+        ...SubjectsPage.payload(v),
+        'creation_request_id': r['id'],
+      }),
     );
     if (saved == null || !mounted) return;
     Lookups.invalidate('subjects');
-    toast(context, 'Subject created');
-    if (await confirmDialog(context, title: 'Mark request as approved?', confirmLabel: 'Mark approved') && mounted) {
-      await runAction(context, () => api.put('creation-requests/${r['id']}', {'meta_data': metaOf(r), 'status': 'approved'}), success: 'Request approved');
-    }
+    toast(context, 'Subject created — request marked created');
     _load();
   }
 
@@ -88,7 +100,19 @@ class _CreationRequestsPageState extends State<CreationRequestsPage> {
       context,
       title: 'Update request',
       fields: [
-        const FieldSpec('status', 'Status', hint: 'e.g. pending, approved'),
+        const FieldSpec(
+          'status',
+          'Status',
+          type: FieldType.select,
+          required: true,
+          options: [
+            Opt('pending', 'Pending'),
+            Opt('hold', 'Hold'),
+            Opt('created', 'Created'),
+            Opt('rejected', 'Rejected'),
+          ],
+        ),
+        const FieldSpec('admin_note', 'Admin note'),
         FieldSpec('meta_data', 'Meta data (JSON)', type: FieldType.multiline, validator: (v, _) {
           try {
             jsonDecode(str(v, '{}'));
@@ -98,10 +122,15 @@ class _CreationRequestsPageState extends State<CreationRequestsPage> {
           }
         }),
       ],
-      initial: {'status': r['status'], 'meta_data': prettyJson(metaOf(r))},
+      initial: {
+        'status': statusOf(r),
+        'admin_note': r['admin_note'],
+        'meta_data': prettyJson(metaOf(r)),
+      },
       onSubmit: (v) => api.put('creation-requests/${r['id']}', {
         'meta_data': jsonDecode(str(v['meta_data'], '{}')),
-        if (str(v['status']).isNotEmpty) 'status': v['status'],
+        'status': v['status'],
+        'admin_note': str(v['admin_note']).isEmpty ? null : v['admin_note'],
       }),
     );
     if (saved != null && mounted) {
@@ -129,9 +158,13 @@ class _CreationRequestsPageState extends State<CreationRequestsPage> {
         children: [
           Text(summaryOf(r), style: context.text.titleLarge),
           const SizedBox(height: 8),
-          Wrap(spacing: 8, children: [Pill(pretty(r['type']), tone: Tone.violet), if (r['status'] != null) Pill.status(r['status'])]),
+          Wrap(spacing: 8, children: [
+            Pill(pretty(r['type']), tone: Tone.violet),
+            Pill.status(statusOf(r)),
+          ]),
           const SizedBox(height: 12),
           KV('Requester', personName(r['user'])),
+          KV('Status', pretty(statusOf(r))),
           KV('Created', fmtDate(r['created_at'], time: true)),
           KV('Updated', fmtDate(r['updated_at'], time: true)),
           const SizedBox(height: 12),
@@ -190,7 +223,10 @@ class _CreationRequestsPageState extends State<CreationRequestsPage> {
             title: summaryOf(r),
             subtitle: 'Requested by ${personName(r['user'])}',
             meta: '#${r['id']} · ${fmtDate(r['created_at'])}',
-            pills: [Pill(pretty(r['type']), tone: Tone.violet), if (r['status'] != null) Pill.status(r['status'])],
+            pills: [
+              Pill(pretty(r['type']), tone: Tone.violet),
+              Pill.status(statusOf(r)),
+            ],
             onTap: () => _menu(r),
           ),
         ),

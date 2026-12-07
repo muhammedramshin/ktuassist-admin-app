@@ -4,6 +4,7 @@ import '../features/campaigns/campaigns_pages.dart';
 import '../features/community/campus_stories_page.dart';
 import '../features/community/confessions_pages.dart';
 import '../features/events/events_pages.dart';
+import '../features/forms/forms_pages.dart';
 import '../features/marketplace/marketplace_pages.dart';
 import '../features/points/point_requests_page.dart';
 import '../features/review/content_reports_page.dart';
@@ -31,6 +32,11 @@ Widget? pageForAdminEvent(String event) {
       return const MaterialRequestsPage();
     case 'creation_request':
       return const CreationRequestsPage();
+    case 'club_submitted':
+      // Club review UI lives on web admin (/admin/clubs). Inbox/push still fire.
+      return null;
+    case 'campus_ambassador_submitted':
+      return const FormsPage();
     case 'point_purchase':
       return const PointRequestsPage();
     case 'event_submitted':
