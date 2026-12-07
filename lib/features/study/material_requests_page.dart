@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/api.dart';
 import '../../core/json.dart';
+import '../../core/lookups.dart';
 import '../../widgets/dialogs.dart';
 import '../../widgets/forms.dart';
 import '../../widgets/paged_list.dart';
@@ -56,6 +57,16 @@ class MaterialRequestsPage extends StatelessWidget {
     ],
     tabQuery: (t) => {'status': t},
     countsOf: (r) => asMap(asMap(r)['counts']),
+    filters: const [
+      PagedFilter('branch_id', 'Branch', loadOptions: Lookups.branchOpts),
+      PagedFilter('scheme_id', 'Scheme', loadOptions: Lookups.schemeOpts),
+      PagedFilter('semester_id', 'Semester', loadOptions: Lookups.semesterOpts),
+      PagedFilter(
+        'material_type_id',
+        'Type',
+        loadOptions: Lookups.materialTypeOpts,
+      ),
+    ],
     itemBuilder: (context, r, reload) {
       final reward = toInt(r['reward_offer'] ?? r['reward_points']);
       final subjectId = _subjectIdOf(r);
