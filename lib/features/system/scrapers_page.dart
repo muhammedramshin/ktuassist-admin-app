@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/api.dart';
 import '../../core/json.dart';
+import '../../widgets/dialogs.dart';
 import '../../widgets/ui.dart';
 
 class ScrapersPage extends StatefulWidget {
@@ -13,6 +14,8 @@ class _ScrapersPageState extends State<ScrapersPage> {
   Json report = {};
   bool loading = true;
   String? error;
+  final Set<String> triggering = {};
+
   @override
   void initState() {
     super.initState();
@@ -35,6 +38,28 @@ class _ScrapersPageState extends State<ScrapersPage> {
           loading = false;
         });
       }
+    }
+  }
+
+  Future<void> _trigger(Json scraper) async {
+    final key = str(scraper['key']);
+    if (key.isEmpty || triggering.contains(key) || truthy(dig(scraper, 'sync.running'))) {
+      return;
+    }
+    setState(() => triggering.add(key));
+    try {
+      final res = asMap(unwrap(await api.post('admin/scrapers/$key/trigger')));
+      if (!mounted) return;
+      toast(context, str(res['message'], '${str(scraper['name'])} sync finished.'));
+      await _load();
+    } catch (e) {
+      if (mounted) {
+        setState(() => error = errorText(e));
+        toast(context, errorText(e));
+        await _load();
+      }
+    } finally {
+      if (mounted) setState(() => triggering.remove(key));
     }
   }
 
@@ -107,6 +132,31 @@ class _ScrapersPageState extends State<ScrapersPage> {
                     'Latest: ${pick(dig(s, 'records.latest'), ['title', 'caption'])}',
                   ),
                 ),
+              const SizedBox(height: 12),
+              Align(
+                alignment: Alignment.centerRight,
+                child: FilledButton.icon(
+                  onPressed: loading ||
+                          triggering.contains(str(s['key'])) ||
+                          truthy(dig(s, 'sync.running'))
+                      ? null
+                      : () => _trigger(s),
+                  icon: triggering.contains(str(s['key']))
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.play_arrow_rounded),
+                  label: Text(
+                    triggering.contains(str(s['key']))
+                        ? 'Running…'
+                        : truthy(dig(s, 'sync.running'))
+                            ? 'Sync in progress'
+                            : 'Trigger now',
+                  ),
+                ),
+              ),
             ],
           ),
         ),
