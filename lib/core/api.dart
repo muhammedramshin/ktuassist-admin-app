@@ -91,6 +91,13 @@ class Api {
         _client.post(uri(path), headers: _headers(), body: _encode(body ?? {})),
   );
 
+  /// POST with a caller-selected timeout for long synchronous operations.
+  Future<dynamic> postWithTimeout(String path, Object? body, Duration timeout) =>
+      _send(
+        () => _client.post(uri(path), headers: _headers(), body: _encode(body ?? {})),
+        timeout,
+      );
+
   Future<dynamic> put(String path, [Object? body]) => _send(
     () =>
         _client.put(uri(path), headers: _headers(), body: _encode(body ?? {})),

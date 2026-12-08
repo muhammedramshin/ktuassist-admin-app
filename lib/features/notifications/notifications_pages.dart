@@ -210,6 +210,244 @@ class _KtuNotificationDetailPageState extends State<KtuNotificationDetailPage> {
   }
 }
 
+// ───────────────────────────── Instagram / News Updates ─────────────────────────────
+
+String _instagramShareUrl(Json post) {
+  final key = str(post['share_key'], str(post['slug'], '${post['id'] ?? ''}'));
+  if (key.isEmpty) return '';
+  return 'https://app.ktuassist.in/student/news-updates/${Uri.encodeComponent(key)}';
+}
+
+String _instagramTitle(Json post) {
+  final titled = str(post['display_title']);
+  if (titled.isNotEmpty) return titled;
+  final caption = str(post['caption']).replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (caption.isEmpty) return 'Instagram post #${post['id'] ?? ''}';
+  return caption.length > 80 ? '${caption.substring(0, 80).trimRight()}…' : caption;
+}
+
+String? _instagramThumb(Json post) {
+  final media = post['media_urls'];
+  if (media is List && media.isNotEmpty && media.first is String && (media.first as String).isNotEmpty) {
+    return media.first as String;
+  }
+  final local = str(post['local_image_url']);
+  if (local.isNotEmpty) return local;
+  final remote = str(post['image_url']);
+  return remote.isEmpty ? null : remote;
+}
+
+class InstagramPostsPage extends StatelessWidget {
+  const InstagramPostsPage({super.key});
+  @override
+  Widget build(BuildContext context) => PagedListPage(
+    title: 'Instagram posts',
+    subtitle: 'Scraped campus feed posts shown as News Updates',
+    path: 'admin/instagram-posts',
+    perPage: 20,
+    perPageKey: 'limit',
+    searchKey: 'q',
+    searchHint: 'Search caption, slug, shortcode',
+    tabs: const [TabOption('all', 'All'), TabOption('false', 'Telegram pending'), TabOption('true', 'Sent to Telegram')],
+    tabQuery: (t) => {if (t != 'all') 'telegram_sent': t},
+    emptyIcon: Icons.photo_camera_outlined,
+    emptyTitle: 'No Instagram posts',
+    headerExtra: (context, reload) => Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: FilledButton.tonalIcon(
+        onPressed: () async {
+          if (await runAction(context, () => api.post('admin/instagram-posts/scrape'), success: 'Scrape completed')) reload();
+        },
+        icon: const Icon(Icons.cloud_sync_rounded),
+        label: const Text('Scrape Instagram now'),
+      ),
+    ),
+    itemBuilder: (context, n, reload) {
+      final sent = n['telegram_sent_at'] != null;
+      final thumb = _instagramThumb(n);
+      return RecordTile(
+        leading: thumb == null
+            ? const IconBadge(Icons.photo_camera_outlined, tone: Tone.brand)
+            : ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Image.network(thumb, width: 44, height: 44, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const IconBadge(Icons.broken_image_outlined, tone: Tone.warning)),
+              ),
+        title: _instagramTitle(n),
+        subtitle: str(n['slug']).isEmpty ? str(n['caption']).replaceAll(RegExp(r'\s+'), ' ') : '/${str(n['slug'])}',
+        meta: fmtDate(n['posted_at'] ?? n['created_at'], time: true),
+        pills: [
+          Pill(sent ? 'Telegram sent' : 'Telegram pending', tone: sent ? Tone.success : Tone.warning, dense: true),
+        ],
+        onTap: () async {
+          await push(context, InstagramPostDetailPage(id: n['id'], initial: n));
+          reload();
+        },
+      );
+    },
+  );
+}
+
+class InstagramPostDetailPage extends StatefulWidget {
+  const InstagramPostDetailPage({super.key, required this.id, this.initial});
+  final dynamic id;
+  final Json? initial;
+  @override
+  State<InstagramPostDetailPage> createState() => _InstagramPostDetailPageState();
+}
+
+class _InstagramPostDetailPageState extends State<InstagramPostDetailPage> {
+  late Json n = widget.initial ?? {};
+  bool loading = true;
+  String? error;
+  bool busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      n = asMap(unwrap(await api.get('admin/instagram-posts/${widget.id}')));
+      error = null;
+    } catch (e) {
+      if (n.isEmpty) error = 'Could not load this Instagram post.';
+    }
+    if (mounted) setState(() => loading = false);
+  }
+
+  Future<void> _telegram({required bool test}) async {
+    setState(() => busy = true);
+    final ok = await runAction(
+      context,
+      () => api.post('admin/instagram-posts/${widget.id}/${test ? 'send-test' : 'send'}'),
+      success: test ? 'Test send completed' : 'Posted to Telegram',
+    );
+    if (ok && !test) await _load();
+    if (mounted) setState(() => busy = false);
+  }
+
+  Future<void> _edit() async {
+    final saved = await showFormSheet(
+      context,
+      title: 'Edit Instagram post',
+      submitLabel: 'Save',
+      initial: {
+        'caption': str(n['caption']),
+        'slug': str(n['slug']),
+        'permalink': str(n['permalink']),
+      },
+      fields: const [
+        FieldSpec('caption', 'Caption', type: FieldType.multiline),
+        FieldSpec('slug', 'Share slug', hint: 'student/news-updates/…'),
+        FieldSpec('permalink', 'Instagram permalink', type: FieldType.url),
+      ],
+      onSubmit: (values) async {
+        await api.put('admin/instagram-posts/${widget.id}', {
+          'caption': values['caption'],
+          'slug': values['slug'],
+          'permalink': values['permalink'],
+        });
+      },
+    );
+    if (saved != null) await _load();
+  }
+
+  Future<void> _share() async {
+    final url = _instagramShareUrl(n);
+    if (url.isEmpty) {
+      toast(context, 'Share link is not available yet.', error: true);
+      return;
+    }
+    await copyText(context, url, 'Student share link copied');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sentAt = n['telegram_sent_at'];
+    final raw = n['raw_data'];
+    final media = (n['media_urls'] as List? ?? const []).whereType<String>().where((u) => u.isNotEmpty).toList();
+    final shareUrl = _instagramShareUrl(n);
+    return AppPage(
+      title: 'Instagram post',
+      loading: loading && n.isEmpty,
+      error: error,
+      onRetry: _load,
+      onRefresh: _load,
+      bottomBar: Row(children: [
+        Expanded(child: OutlinedButton.icon(onPressed: busy ? null : () => _telegram(test: true), icon: const Icon(Icons.science_outlined), label: const Text('Test send'))),
+        const SizedBox(width: 10),
+        Expanded(
+          child: FilledButton.icon(
+            onPressed: busy ? null : () => _telegram(test: false),
+            icon: busy ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.send_rounded),
+            label: Text(sentAt == null ? 'Post to Telegram' : 'Post again'),
+          ),
+        ),
+      ]),
+      actions: [
+        IconButton(tooltip: 'Copy share link', onPressed: busy ? null : _share, icon: const Icon(Icons.link_rounded)),
+        IconButton(tooltip: 'Edit', onPressed: busy ? null : _edit, icon: const Icon(Icons.edit_outlined)),
+      ],
+      children: [
+        Text(_instagramTitle(n), style: context.text.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+        const SizedBox(height: 8),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          Pill(sentAt == null ? 'Telegram pending' : 'Sent ${fmtDate(sentAt, time: true)}', tone: sentAt == null ? Tone.warning : Tone.success),
+          Pill(fmtDate(n['posted_at'] ?? n['created_at']), icon: Icons.event_rounded),
+          if (str(n['slug']).isNotEmpty) Pill('/${str(n['slug'])}', dense: true),
+        ]),
+        if (media.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          SizedBox(
+            height: 160,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: media.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 10),
+              itemBuilder: (context, i) => GestureDetector(
+                onTap: () => showImagePreview(context, url: media[i], title: 'Media ${i + 1}'),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: Image.network(media[i], width: 160, height: 160, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(width: 160, height: 160, color: context.colors.surfaceContainer, child: const Icon(Icons.broken_image_outlined))),
+                ),
+              ),
+            ),
+          ),
+        ],
+        if (str(n['caption']).isNotEmpty) ...[
+          const SizedBox(height: 14),
+          DetailCard(children: [SelectableText(str(n['caption']), style: context.text.bodyLarge)]),
+        ],
+        DetailCard(title: 'Share', children: [
+          KV('Student URL', shareUrl.isEmpty ? '—' : shareUrl, mono: true),
+          if (str(n['permalink']).isNotEmpty) KV('Instagram', str(n['permalink']), mono: true),
+        ]),
+        DetailCard(title: 'Record', children: [
+          KV('ID', '${n['id'] ?? widget.id}'),
+          if (n['external_id'] != null) KV('External ID', '${n['external_id']}'),
+          if (n['shortcode'] != null) KV('Shortcode', str(n['shortcode'])),
+          KV('Scraped', fmtDate(n['created_at'], time: true)),
+        ]),
+        if (raw != null)
+          ExpansionTile(
+            title: const Text('Raw data'),
+            tilePadding: const EdgeInsets.symmetric(horizontal: 4),
+            children: [
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: context.colors.surfaceContainer, borderRadius: BorderRadius.circular(14)),
+                child: SelectableText(raw is String ? raw : prettyJson(raw), style: const TextStyle(fontFamily: 'monospace', fontSize: 12)),
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+}
+
 // ───────────────────────────── Push notifications ─────────────────────────────
 
 const _kinds = {

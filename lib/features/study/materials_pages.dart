@@ -336,6 +336,40 @@ class _MaterialDetailPageState extends State<MaterialDetailPage> {
     }
   }
 
+  String _studentShareUrl(Json mat) {
+    final subject = asMap(mat['subject']);
+    final subjectKey = str(
+      subject['slug'],
+      str(mat['subject_slug'], str(mat['subject_id'] ?? dig(mat, 'subject.id') ?? mat['subject'])),
+    );
+    final materialKey = str(mat['slug'], str(mat['id'], '${widget.id}'));
+    if (subjectKey.isEmpty || materialKey.isEmpty) return '';
+    final typeId = mat['materialtype_id'] ??
+        mat['material_type_id'] ??
+        mat['materialtype'] ??
+        dig(mat, 'material_type.id');
+    final params = <String, String>{
+      'tab': 'materials',
+      'materialId': materialKey,
+      if (typeId != null && '$typeId'.isNotEmpty) 'materialTypeId': '$typeId',
+    };
+    return Uri(
+      scheme: 'https',
+      host: 'app.ktuassist.in',
+      pathSegments: ['student', 'library', 'subject', subjectKey],
+      queryParameters: params,
+    ).toString();
+  }
+
+  Future<void> _copyLink() async {
+    final url = _studentShareUrl(m ?? {});
+    if (url.isEmpty) {
+      toast(context, 'Share link is not available yet.', error: true);
+      return;
+    }
+    await copyText(context, url, 'Material link copied');
+  }
+
   @override
   Widget build(BuildContext context) {
     final mat = m ?? {};
@@ -353,6 +387,7 @@ class _MaterialDetailPageState extends State<MaterialDetailPage> {
               !uploader.toLowerCase().contains(uploaderUsername.toLowerCase()))
         ? '$uploader @$uploaderUsername'
         : uploader;
+    final shareUrl = _studentShareUrl(mat);
     return AppPage(
       title: str(mat['name'], 'Material'),
       loading: loading && m == null,
@@ -360,6 +395,12 @@ class _MaterialDetailPageState extends State<MaterialDetailPage> {
       onRetry: _load,
       onRefresh: _load,
       actions: [
+        if (m != null)
+          IconButton(
+            tooltip: 'Copy student link',
+            onPressed: shareUrl.isEmpty ? null : _copyLink,
+            icon: const Icon(Icons.link_rounded),
+          ),
         if (m != null)
           IconButton(
             tooltip: 'Edit',
@@ -409,12 +450,22 @@ class _MaterialDetailPageState extends State<MaterialDetailPage> {
                     ),
                   ),
                   OutlinedButton.icon(
+                    onPressed: shareUrl.isEmpty ? null : _copyLink,
+                    icon: const Icon(Icons.copy_rounded),
+                    label: const Text('Copy link'),
+                  ),
+                  OutlinedButton.icon(
                     onPressed: _edit,
                     icon: const Icon(Icons.edit_outlined),
                     label: const Text('Edit'),
                   ),
                 ],
               ),
+              if (shareUrl.isNotEmpty)
+                DetailCard(
+                  title: 'Student link',
+                  children: [KV('URL', shareUrl, mono: true)],
+                ),
               if (str(mat['description']).isNotEmpty)
                 DetailCard(
                   title: 'Description',

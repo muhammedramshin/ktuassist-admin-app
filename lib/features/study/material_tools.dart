@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../core/api.dart';
@@ -257,6 +259,7 @@ class _MaterialToolsState extends State<MaterialTools> {
       );
       return;
     }
+    if (!mounted) return;
     setState(() => busy = true);
     if (await runAction(
       context,
@@ -266,6 +269,71 @@ class _MaterialToolsState extends State<MaterialTools> {
       await widget.onChanged();
     }
     if (mounted) setState(() => busy = false);
+  }
+
+  Future<void> _clean() async {
+    final result = await showFormSheet(
+      context,
+      title: 'Clean material PDF',
+      intro:
+          'Cleaning runs immediately and may take a few minutes. A separate variant is created from the original PDF. Preview it before assigning; scanned cleanup can affect faint writing.',
+      submitLabel: 'Clean PDF',
+      fields: [
+        const FieldSpec(
+          'profile',
+          'Cleaning method',
+          type: FieldType.select,
+          required: true,
+          defaultValue: 'auto',
+          options: [
+            Opt('auto', 'Recognized overlays and footers'),
+            Opt('scanned_ktunotes', 'KTU Notes scanned-page layout'),
+            Opt('scanned_ktuspecial', 'KTU Special scanned-page layout'),
+          ],
+          helper:
+              'Scanned cleanup changes page images and requires a careful preview.',
+        ),
+        const FieldSpec(
+          'remove_promo',
+          'Remove recognized promotional cover',
+          type: FieldType.toggle,
+          defaultValue: false,
+        ),
+        FieldSpec(
+          'remove_author_overlay',
+          'Remove recognized author-name overlay',
+          type: FieldType.toggle,
+          defaultValue: false,
+          helper: 'Applies only to the known Abhijith I.S. overlay.',
+          visibleWhen: (values) => values['profile'] == 'auto',
+        ),
+      ],
+      onSubmit: (v) async {
+        try {
+          await api.postWithTimeout(
+            'materials/${m['id']}/clean',
+            {
+              'profile': v['profile'],
+              'remove_promo': truthy(v['remove_promo']),
+              'remove_author_overlay': v['profile'] == 'auto' && truthy(v['remove_author_overlay']),
+            },
+            const Duration(seconds: 330),
+          );
+        } on TimeoutException {
+          throw const FormatException(
+            'Cleaning timed out. Refresh the material to check for a completed variant before retrying.',
+          );
+        } on ApiException catch (error) {
+          if (const {408, 502, 503, 504}.contains(error.status)) {
+            throw const FormatException(
+              'The connection ended before cleaning completed. Refresh the material to check for a variant before retrying.',
+            );
+          }
+          rethrow;
+        }
+      },
+    );
+    if (result != null) await widget.onChanged();
   }
 
   Future<void> _stamp() async {
@@ -516,6 +584,11 @@ class _MaterialToolsState extends State<MaterialTools> {
                 icon: const Icon(Icons.branding_watermark_outlined),
                 label: const Text('Stamp PDF'),
               ),
+              OutlinedButton.icon(
+                onPressed: busy || file.isEmpty || !_looksPdf ? null : _clean,
+                icon: const Icon(Icons.auto_fix_high_outlined),
+                label: const Text('Clean PDF'),
+              ),
               TextButton(
                 onPressed: () async {
                   try {
@@ -552,7 +625,7 @@ class _MaterialToolsState extends State<MaterialTools> {
         ],
       ),
       if (rowsOf(m['stamped_files']).isNotEmpty)
-        const SectionHeader('Stamped variants'),
+        const SectionHeader('PDF variants'),
       for (final variant in rowsOf(m['stamped_files']))
         Panel(
           child: Column(
@@ -561,7 +634,7 @@ class _MaterialToolsState extends State<MaterialTools> {
               RecordTile(
                 title: pick(variant, [
                   'file.name',
-                ], 'Stamped PDF #${variant['id']}'),
+                ], '${asMap(variant['options'])['operation'] == 'clean' ? 'Cleaned PDF' : 'Stamped PDF'} #${variant['id']}'),
                 meta: fmtDate(variant['created_at'], time: true),
                 pills: [
                   if ('${variant['file_id'] ?? dig(variant, 'file.id')}' ==
@@ -569,6 +642,14 @@ class _MaterialToolsState extends State<MaterialTools> {
                     const Pill('Assigned', tone: Tone.success),
                 ],
               ),
+              if (asMap(variant['options'])['operation'] == 'clean')
+                Padding(
+                  padding: const EdgeInsets.only(left: 16, bottom: 8),
+                  child: Text(
+                    'Cleaning: ${pretty(asMap(variant['options'])['profile'])}. '
+                    '${asMap(asMap(variant['options'])['clean_report'])['lossy'] == true ? 'Scanned images changed; review all pages.' : 'Recognized elements removed.'}',
+                  ),
+                ),
               Wrap(
                 spacing: 8,
                 children: [
@@ -577,7 +658,7 @@ class _MaterialToolsState extends State<MaterialTools> {
                       context,
                       DocumentPreviewPage(
                         url: pick(variant, ['file.link']),
-                        title: 'Stamped PDF',
+                        title: asMap(variant['options'])['operation'] == 'clean' ? 'Cleaned PDF' : 'Stamped PDF',
                       ),
                     ),
                     child: const Text('Preview'),
@@ -599,14 +680,14 @@ class _MaterialToolsState extends State<MaterialTools> {
                     onPressed: () async {
                       final result = await showFormSheet(
                         context,
-                        title: 'Assign stamped PDF',
+                        title: asMap(variant['options'])['operation'] == 'clean' ? 'Assign cleaned PDF' : 'Assign stamped PDF',
                         intro: 'This changes the file students receive.',
-                        fields: const [
+                        fields: [
                           FieldSpec(
                             'keep_original',
                             'Keep original PDF',
                             type: FieldType.toggle,
-                            defaultValue: false,
+                            defaultValue: asMap(variant['options'])['operation'] == 'clean',
                             helper:
                                 'Turning this off deletes the original PDF from storage.',
                           ),

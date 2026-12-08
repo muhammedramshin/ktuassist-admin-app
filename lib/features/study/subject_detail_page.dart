@@ -167,6 +167,56 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
     ].where((e) => e.isNotEmpty).join(' · ');
   }
 
+  String _subjectShareKey([Json? row]) {
+    final s = row ?? subject ?? {};
+    final slug = str(s['slug']);
+    if (slug.isNotEmpty) return slug;
+    return str(s['id'], '${widget.id}');
+  }
+
+  String _materialShareKey(Json m) {
+    final slug = str(m['slug']);
+    if (slug.isNotEmpty) return slug;
+    return str(m['id']);
+  }
+
+  String _subjectShareUrl([Json? row]) {
+    final key = _subjectShareKey(row);
+    if (key.isEmpty) return '';
+    return 'https://app.ktuassist.in/student/library/subject/${Uri.encodeComponent(key)}';
+  }
+
+  String _materialShareUrl(Json m) {
+    final subjectUrl = _subjectShareUrl();
+    final materialKey = _materialShareKey(m);
+    if (subjectUrl.isEmpty || materialKey.isEmpty) return '';
+    final typeId = m['material_type_id'] ?? m['materialtype'] ?? dig(m, 'material_type.id');
+    final params = <String, String>{
+      'tab': 'materials',
+      'materialId': materialKey,
+      if (typeId != null && '$typeId'.isNotEmpty) 'materialTypeId': '$typeId',
+    };
+    return Uri.parse(subjectUrl).replace(queryParameters: params).toString();
+  }
+
+  Future<void> _copySubjectLink() async {
+    final url = _subjectShareUrl();
+    if (url.isEmpty) {
+      toast(context, 'Share link is not available yet.', error: true);
+      return;
+    }
+    await copyText(context, url, 'Subject link copied');
+  }
+
+  Future<void> _copyMaterialLink(Json m) async {
+    final url = _materialShareUrl(m);
+    if (url.isEmpty) {
+      toast(context, 'Share link is not available yet.', error: true);
+      return;
+    }
+    await copyText(context, url, 'Material link copied');
+  }
+
   Widget _scrollable(List<Widget> children) {
     return RefreshIndicator(
       onRefresh: _load,
@@ -187,6 +237,11 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
       appBar: AppBar(
         title: Text(str(s['name'], 'Subject')),
         actions: [
+          IconButton(
+            tooltip: 'Copy subject link',
+            onPressed: s.isEmpty ? null : _copySubjectLink,
+            icon: const Icon(Icons.link_rounded),
+          ),
           IconButton(
             tooltip: 'Edit subject',
             onPressed: s.isEmpty ? null : _edit,
@@ -268,7 +323,14 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
                             KV('Year', str(s['year'], '—')),
                             KV('Course key', str(s['course_key'], '—')),
                             KV('ID', '#${s['id']}'),
+                            KV('Student link', _subjectShareUrl(), mono: true),
                           ],
+                        ),
+                        const SizedBox(height: 12),
+                        OutlinedButton.icon(
+                          onPressed: _copySubjectLink,
+                          icon: const Icon(Icons.copy_rounded),
+                          label: const Text('Copy subject link'),
                         ),
                       ]),
                       _scrollable([
@@ -296,6 +358,11 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
                                       dense: true,
                                     ),
                                   ],
+                                  trailing: IconButton(
+                                    tooltip: 'Copy material link',
+                                    onPressed: () => _copyMaterialLink(m),
+                                    icon: const Icon(Icons.link_rounded),
+                                  ),
                                   onTap: () async {
                                     await push(
                                       context,

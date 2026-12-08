@@ -254,6 +254,13 @@ final moduleGroups = <ModuleGroup>[
       caption: 'Scraped announcements & Telegram',
       keywords: 'telegram scrape',
     ),
+    AdminModule(
+      'Instagram posts',
+      Icons.photo_camera_outlined,
+      (_) => const InstagramPostsPage(),
+      caption: 'Scraped news updates — edit & share',
+      keywords: 'instagram news telegram scrape',
+    ),
   ]),
   ModuleGroup('Campaigns', Icons.campaign_rounded, Tone.violet, [
     AdminModule(

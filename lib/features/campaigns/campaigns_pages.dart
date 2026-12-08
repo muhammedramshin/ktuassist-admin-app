@@ -8,6 +8,7 @@ import '../../widgets/dialogs.dart';
 import '../../widgets/forms.dart';
 import '../../widgets/paged_list.dart';
 import '../../widgets/ui.dart';
+import '../users/user_manage_page.dart';
 
 const paymentMethods = ['upi', 'bank_transfer', 'cash', 'card', 'other'];
 const _placements = ['home_banner', 'whatsapp', 'instagram', 'push'];
@@ -505,6 +506,12 @@ class _HomeBannersPageState extends State<HomeBannersPage> {
     if (await showHomeBannerForm(context, banner: full)) _load();
   }
 
+  Future<void> _openClicks(Json b) async {
+    final title = str(asMap(b['resolved'])['title'] ?? b['title'], 'Banner #${b['id']}');
+    await push(context, HomeBannerClicksPage(bannerId: b['id'], title: title));
+    if (mounted) _load();
+  }
+
   @override
   Widget build(BuildContext context) => AppPage(
     title: 'Home banners',
@@ -535,6 +542,9 @@ class _HomeBannersPageState extends State<HomeBannersPage> {
             final image = str(r['image_large'] ?? r['image_small']);
             final bg = _hex(str(r['theme_color'])) ?? const Color(0xFF13253F);
             final fg = _hex(str(r['text_color'])) ?? Colors.white;
+            final views = toNum(b['impressions'])?.toInt() ?? 0;
+            final clicks = toNum(b['clicks'])?.toInt() ?? 0;
+            final people = toNum(b['unique_clickers_count'])?.toInt() ?? 0;
             return ReorderableDelayedDragStartListener(
               key: ValueKey(b['id']),
               index: i,
@@ -547,7 +557,7 @@ class _HomeBannersPageState extends State<HomeBannersPage> {
                   child: InkWell(
                     onTap: () => _open(b),
                     child: Container(
-                      height: 150,
+                      height: 168,
                       decoration: image.startsWith('http')
                           ? BoxDecoration(image: DecorationImage(image: NetworkImage(image), fit: BoxFit.cover, colorFilter: ColorFilter.mode(Colors.black.withValues(alpha: 0.35), BlendMode.darken)))
                           : null,
@@ -558,6 +568,12 @@ class _HomeBannersPageState extends State<HomeBannersPage> {
                           const SizedBox(width: 6),
                           if (!truthy(b['is_active'])) const Pill('Inactive', dense: true, tone: Tone.danger),
                           const Spacer(),
+                          IconButton(
+                            tooltip: 'Who clicked',
+                            color: fg,
+                            onPressed: () => _openClicks(b),
+                            icon: const Icon(Icons.ads_click_rounded),
+                          ),
                           IconButton(
                             tooltip: 'Delete',
                             color: fg,
@@ -573,6 +589,8 @@ class _HomeBannersPageState extends State<HomeBannersPage> {
                         if (str(r['eyebrow']).isNotEmpty) Text(str(r['eyebrow']).toUpperCase(), style: context.text.labelSmall?.copyWith(color: fg.withValues(alpha: 0.8), letterSpacing: 1)),
                         Text(str(r['title'], 'Untitled banner'), style: context.text.titleLarge?.copyWith(color: fg, fontWeight: FontWeight.w800), maxLines: 1, overflow: TextOverflow.ellipsis),
                         if (str(r['subtitle']).isNotEmpty) Text(str(r['subtitle']), style: context.text.bodySmall?.copyWith(color: fg.withValues(alpha: 0.9)), maxLines: 1, overflow: TextOverflow.ellipsis),
+                        const SizedBox(height: 6),
+                        Text('$views views · $clicks clicks · $people people', style: context.text.labelSmall?.copyWith(color: fg.withValues(alpha: 0.85))),
                       ]),
                     ),
                   ),
@@ -582,5 +600,37 @@ class _HomeBannersPageState extends State<HomeBannersPage> {
           },
         ),
     ],
+  );
+}
+
+class HomeBannerClicksPage extends StatelessWidget {
+  const HomeBannerClicksPage({super.key, required this.bannerId, required this.title});
+  final dynamic bannerId;
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => PagedListPage(
+    title: 'Banner clicks',
+    subtitle: title,
+    path: 'admin/home-banners/$bannerId/clicks',
+    perPage: 30,
+    perPageKey: 'limit',
+    emptyIcon: Icons.ads_click_rounded,
+    emptyTitle: 'No clicks yet',
+    itemBuilder: (context, row, reload) {
+      final user = asMap(row['user']);
+      final name = str(user['name'], row['user_id'] == null ? 'Anonymous' : 'User #${row['user_id']}');
+      final email = str(user['email']);
+      final college = str(user['college_name']);
+      return RecordTile(
+        leading: IconBadge(row['user_id'] == null ? Icons.person_off_outlined : Icons.person_outline_rounded, tone: Tone.brand),
+        title: name,
+        subtitle: [if (email.isNotEmpty) email, if (college.isNotEmpty) college].join(' · '),
+        meta: fmtDate(row['created_at'], time: true),
+        onTap: row['user_id'] == null
+            ? null
+            : () => push(context, UserManagePage(userId: row['user_id'])),
+      );
+    },
   );
 }
