@@ -1,3 +1,5 @@
+import '../partners/partners_pages.dart';
+import '../partners/short_links_page.dart';
 import 'package:flutter/material.dart';
 import '../../widgets/ui.dart';
 import '../campaigns/campaigns_pages.dart';
@@ -300,6 +302,13 @@ final moduleGroups = <ModuleGroup>[
   ]),
   ModuleGroup('Users & points', Icons.people_alt_rounded, Tone.info, [
     AdminModule(
+      'Partners',
+      Icons.handshake_outlined,
+      (_) => const PartnersPage(),
+      caption: 'Applications, services and listings',
+      keywords: 'tutor employer organiser approval',
+    ),
+    AdminModule(
       'Account roles',
       Icons.manage_accounts_outlined,
       (_) => const RolesPage(),
@@ -359,6 +368,13 @@ final moduleGroups = <ModuleGroup>[
     ),
   ]),
   ModuleGroup('System', Icons.settings_rounded, Tone.neutral, [
+    AdminModule(
+      'Short links',
+      Icons.link,
+      (_) => const ShortLinksPage(),
+      caption: 'Create links and view clicks',
+      keywords: 'shorten URL redirect',
+    ),
     AdminModule(
       'System health',
       Icons.monitor_heart_outlined,

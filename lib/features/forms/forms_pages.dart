@@ -1,5 +1,5 @@
+import '../partners/share_link_options.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../core/api.dart';
 import '../../core/json.dart';
@@ -305,8 +305,7 @@ class _FormDetailPageState extends State<FormDetailPage> {
             onPressed: f.isEmpty
                 ? null
                 : () async {
-                    await Clipboard.setData(ClipboardData(text: url));
-                    if (context.mounted) toast(context, 'Link copied');
+                    await shareLinkOptions(context, url);
                   },
             icon: const Icon(Icons.link_rounded),
           ),

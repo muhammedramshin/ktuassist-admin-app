@@ -1,3 +1,4 @@
+import '../partners/share_link_options.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/api.dart';
@@ -205,7 +206,7 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
       toast(context, 'Share link is not available yet.', error: true);
       return;
     }
-    await copyText(context, url, 'Subject link copied');
+    await shareLinkOptions(context, url);
   }
 
   Future<void> _copyMaterialLink(Json m) async {
@@ -214,7 +215,7 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
       toast(context, 'Share link is not available yet.', error: true);
       return;
     }
-    await copyText(context, url, 'Material link copied');
+    await shareLinkOptions(context, url);
   }
 
   Widget _scrollable(List<Widget> children) {

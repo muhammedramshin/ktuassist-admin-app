@@ -191,10 +191,16 @@ Future<void> copyText(BuildContext context, String text, [String message = 'Copi
   if (context.mounted) toast(context, message);
 }
 
-Future<void> shareBytes(BuildContext context, Uint8List bytes, String fileName, String mime) async {
+Future<void> shareBytes(BuildContext context, Uint8List bytes, String fileName, String mime, {String? text}) async {
   try {
+    final box = context.findRenderObject() as RenderBox?;
     await SharePlus.instance.share(
-      ShareParams(files: [XFile.fromData(bytes, mimeType: mime, name: fileName)], fileNameOverrides: [fileName]),
+      ShareParams(
+        text: text,
+        files: [XFile.fromData(bytes, mimeType: mime, name: fileName)],
+        fileNameOverrides: [fileName],
+        sharePositionOrigin: box == null ? null : box.localToGlobal(Offset.zero) & box.size,
+      ),
     );
   } catch (e) {
     if (context.mounted) toast(context, 'Could not share the file.', error: true);
@@ -205,7 +211,7 @@ Future<void> shareCsv(BuildContext context, String csv, String fileName) =>
     shareBytes(context, Uint8List.fromList(utf8.encode(csv)), fileName, 'text/csv');
 
 /// Full-screen image preview with pinch to zoom.
-Future<void> showImagePreview(BuildContext context, {String? url, Uint8List? bytes, String? title, VoidCallback? onShare}) =>
+Future<void> showImagePreview(BuildContext context, {String? url, Uint8List? bytes, String? title, String? caption, VoidCallback? onShare}) =>
     showDialog(
       context: context,
       builder: (context) => Dialog.fullscreen(
@@ -226,21 +232,80 @@ Future<void> showImagePreview(BuildContext context, {String? url, Uint8List? byt
               ),
             ),
             SafeArea(
-              child: Row(
-                children: [
-                  IconButton(
-                    color: Colors.white,
-                    icon: const Icon(Icons.close_rounded),
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                  Expanded(
-                    child: Text(title ?? '', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
-                  ),
-                  if (onShare != null)
-                    IconButton(color: Colors.white, icon: const Icon(Icons.ios_share_rounded), onPressed: onShare),
-                ],
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: Row(
+                  children: [
+                    IconButton(
+                      color: Colors.white,
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                    Expanded(
+                      child: Text(title ?? '', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                    ),
+                    if (caption != null && caption.trim().isNotEmpty)
+                      IconButton(
+                        color: Colors.white,
+                        tooltip: 'Copy caption',
+                        icon: const Icon(Icons.copy_rounded),
+                        onPressed: () => copyText(context, caption, 'Caption and link copied'),
+                      ),
+                    if (onShare != null)
+                      IconButton(color: Colors.white, tooltip: 'Share', icon: const Icon(Icons.ios_share_rounded), onPressed: onShare),
+                  ],
+                ),
               ),
             ),
+            if (caption != null && caption.trim().isNotEmpty)
+              Align(
+                alignment: Alignment.bottomCenter,
+                child: SafeArea(
+                  child: Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                    constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.42),
+                    decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.72), borderRadius: BorderRadius.circular(14)),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Caption', style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 6),
+                        Flexible(
+                          child: SingleChildScrollView(
+                            child: SelectableText(caption, style: const TextStyle(color: Colors.white, height: 1.35)),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white54)),
+                                onPressed: () => copyText(context, caption, 'Caption and link copied'),
+                                icon: const Icon(Icons.copy_rounded),
+                                label: const Text('Copy'),
+                              ),
+                            ),
+                            if (onShare != null) ...[
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: FilledButton.icon(
+                                  onPressed: onShare,
+                                  icon: const Icon(Icons.ios_share_rounded),
+                                  label: const Text('Share'),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),

@@ -1,3 +1,4 @@
+import '../partners/share_link_options.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -124,6 +125,22 @@ class _KtuNotificationDetailPageState extends State<KtuNotificationDetailPage> {
     if (mounted) setState(() => busy = false);
   }
 
+  String _shareUrl() {
+    final key = str(n['slug'], str(n['id'], '${widget.id}'));
+    if (key.isEmpty) return '';
+    return 'https://app.ktuassist.in/student/ktu-notifications/${Uri.encodeComponent(key)}';
+  }
+
+  static const _captionFooter = 'Explore KTU Assist platform @ app.ktuassist.in or KTU ASSIST on Play Store\n'
+      '#ktu #ktuassist #ktuasssistapp #ktunotification #ktubtech #btech #ktulife #engineering';
+
+  String _caption() {
+    final title = str(n['title'], 'KTU announcement');
+    final url = _shareUrl();
+    final head = url.isEmpty ? title : '$title\n\n$url';
+    return '$head\n\n$_captionFooter';
+  }
+
   Future<void> _card() async {
     setState(() => busy = true);
     try {
@@ -132,7 +149,14 @@ class _KtuNotificationDetailPageState extends State<KtuNotificationDetailPage> {
       if (bytes.isEmpty) {
         toast(context, 'Empty image response', error: true);
       } else {
-        showImagePreview(context, bytes: bytes, title: 'Card image', onShare: () => shareBytes(context, bytes, 'ktu-announcement-${widget.id}.png', 'image/png'));
+        final caption = _caption();
+        showImagePreview(
+          context,
+          bytes: bytes,
+          title: 'Card image',
+          caption: caption,
+          onShare: () => shareBytes(context, bytes, 'ktu-announcement-${widget.id}.png', 'image/png', text: caption),
+        );
       }
     } catch (e) {
       if (mounted) toast(context, errorText(e, 'Could not load the card image.'), error: true);
@@ -162,7 +186,7 @@ class _KtuNotificationDetailPageState extends State<KtuNotificationDetailPage> {
           ),
         ),
       ]),
-      actions: [IconButton(tooltip: 'Card image', onPressed: busy ? null : _card, icon: const Icon(Icons.image_outlined))],
+      actions: [IconButton(tooltip: 'Share card', onPressed: busy ? null : _card, icon: const Icon(Icons.ios_share_rounded))],
       children: [
         Text(str(n['title'], 'Untitled'), style: context.text.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
         const SizedBox(height: 8),
@@ -170,6 +194,12 @@ class _KtuNotificationDetailPageState extends State<KtuNotificationDetailPage> {
           Pill(sentAt == null ? 'Telegram pending' : 'Sent ${fmtDate(sentAt, time: true)}', tone: sentAt == null ? Tone.warning : Tone.success),
           Pill(fmtDate(n['announcement_date'] ?? n['date'] ?? n['created_at']), icon: Icons.event_rounded),
         ]),
+        const SizedBox(height: 14),
+        OutlinedButton.icon(
+          onPressed: busy ? null : _card,
+          icon: const Icon(Icons.ios_share_rounded),
+          label: const Text('Open card and share'),
+        ),
         const SizedBox(height: 14),
         if (str(n['description']).isNotEmpty) DetailCard(children: [SelectableText(htmlToText(str(n['description'])), style: context.text.bodyLarge)]),
         if (attachments.isNotEmpty) ...[
@@ -360,7 +390,7 @@ class _InstagramPostDetailPageState extends State<InstagramPostDetailPage> {
       toast(context, 'Share link is not available yet.', error: true);
       return;
     }
-    await copyText(context, url, 'Student share link copied');
+    await shareLinkOptions(context, url);
   }
 
   @override
