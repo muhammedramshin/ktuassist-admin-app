@@ -11,6 +11,7 @@ import '../../widgets/document_preview.dart';
 import '../../widgets/ui.dart';
 import 'material_tools.dart';
 import 'material_requests_page.dart';
+import 'contribution_earnings_page.dart';
 
 String _subjectOf(Json m) =>
     pick(m, ['subject_data.name', 'subject_name', 'subject.name']);
@@ -396,6 +397,12 @@ class _MaterialDetailPageState extends State<MaterialDetailPage> {
       onRetry: _load,
       onRefresh: _load,
       actions: [
+        if (m != null)
+          IconButton(
+            tooltip: 'Manage cash reward',
+            onPressed: () => push(context, ContributionEarningsPage(materialId: widget.id)),
+            icon: const Icon(Icons.account_balance_wallet_outlined),
+          ),
         if (m != null)
           IconButton(
             tooltip: 'Copy student link',

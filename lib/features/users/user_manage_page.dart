@@ -276,6 +276,20 @@ class _UserManagePageState extends State<UserManagePage>
 
   String _referralCode(Json u) => str(u['referral_code']).trim().toUpperCase();
 
+  Json get _referrer => asMap(user['referred_by']);
+
+  String _referrerLabel() {
+    final person = _referrer;
+    if (person.isEmpty) return '—';
+    final name = str(person['name']).trim();
+    final username = str(person['username']).trim();
+    final who = name.isNotEmpty
+        ? name
+        : (username.isNotEmpty ? '@$username' : 'User');
+    final code = str(person['referral_code']).trim().toUpperCase();
+    return code.isEmpty ? who : '$who · $code';
+  }
+
   String _referralLink(Json u) {
     final code = _referralCode(u);
     if (code.isEmpty) return '';
@@ -611,6 +625,16 @@ class _UserManagePageState extends State<UserManagePage>
                         'Referral code copied',
                       ),
                       icon: const Icon(Icons.copy_rounded, size: 18),
+                    ),
+            ),
+            KV(
+              'Referred by',
+              _referrerLabel(),
+              onTap: _referrer['id'] == null
+                  ? null
+                  : () => push(
+                      context,
+                      UserManagePage(userId: _referrer['id']),
                     ),
             ),
             if (_referralLink(user).isNotEmpty)

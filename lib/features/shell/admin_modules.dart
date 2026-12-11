@@ -25,6 +25,7 @@ import '../study/academic_pages.dart';
 import '../study/academic_term_page.dart';
 import '../study/creation_requests_page.dart';
 import '../study/materials_pages.dart';
+import '../study/contribution_earnings_page.dart';
 import '../study/timetable_pages.dart';
 import '../system/app_pages.dart';
 import '../system/listing_expiry_page.dart';
@@ -110,6 +111,12 @@ final moduleGroups = <ModuleGroup>[
       Icons.request_page_outlined,
       (_) => const MaterialRequestsPage(),
       caption: 'Contributions and rewards',
+    ),
+    AdminModule(
+      'Contribution earnings',
+      Icons.account_balance_wallet_outlined,
+      (_) => const ContributionEarningsPage(),
+      caption: 'Rates, cash rewards and withdrawals',
     ),
     AdminModule(
       'Materials',
