@@ -399,6 +399,14 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
                                     personName(r['user'] ?? r['requester']),
                                     pretty(r['request_status'] ?? r['status']),
                                   ].where((e) => e.isNotEmpty).join(' · '),
+                                  pills: [
+                                    if (truthy(r['shared_from_other_branch']))
+                                      Pill(
+                                        str(r['shared_label'], 'Shared'),
+                                        dense: true,
+                                        tone: Tone.warning,
+                                      ),
+                                  ],
                                   meta: r['reward_offer'] != null
                                       ? '${r['reward_offer']} pts'
                                       : null,

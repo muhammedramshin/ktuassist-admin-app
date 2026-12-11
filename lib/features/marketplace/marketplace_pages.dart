@@ -73,7 +73,7 @@ class BooksPage extends StatelessWidget {
             : const IconBadge(Icons.menu_book_rounded, tone: Tone.info),
         title: str(b['title'], 'Untitled book'),
         subtitle: [bookPrice(b), personName(b['user'], '')].where((e) => e.isNotEmpty).join(' · '),
-        meta: [collegeName(b['college'], ''), pick(b, ['category.name']), timeAgo(b['created_at'])].where((e) => e.isNotEmpty).join(' · '),
+        meta: [collegeName(b['college'], ''), pick(b, ['category.name']), '${b['click_count'] ?? 0} clicks', timeAgo(b['created_at'])].where((e) => e.isNotEmpty).join(' · '),
         pills: [Pill(approved ? 'Approved' : 'Pending', tone: approved ? Tone.success : Tone.warning), if (b['status'] != null) Pill.status(b['status'])],
         trailing: IconButton(
           tooltip: approved ? 'Unapprove' : 'Approve',
@@ -304,7 +304,7 @@ class TuitionPage extends StatelessWidget {
         leading: const IconBadge(Icons.school_rounded, tone: Tone.info),
         title: str(t['title'], 'Tuition #${t['id']}'),
         subtitle: [tuitionFee(t), personName(t['user'], '')].where((e) => e.isNotEmpty && e != '—').join(' · '),
-        meta: [pretty(t['offered_by']), collegeName(t['college'], ''), pick(t, ['branch.name']), timeAgo(t['created_at'])].where((e) => e.isNotEmpty).join(' · '),
+        meta: [pretty(t['offered_by']), collegeName(t['college'], ''), pick(t, ['branch.name']), '${t['click_count'] ?? 0} clicks', timeAgo(t['created_at'])].where((e) => e.isNotEmpty).join(' · '),
         pills: [Pill.status(st)],
         trailing: st == 'pending'
             ? Row(mainAxisSize: MainAxisSize.min, children: [
@@ -456,7 +456,7 @@ class JobsPage extends StatelessWidget {
         leading: IconBadge(j['type'] == 'internship' ? Icons.school_outlined : Icons.work_rounded, tone: Tone.violet),
         title: str(j['title'], 'Job #${j['id']}'),
         subtitle: [str(j['company_name']), jobPay(j)].where((e) => e.isNotEmpty && e != '—').join(' · '),
-        meta: [pretty(j['type']), pretty(j['work_mode']), personName(j['user'], ''), timeAgo(j['created_at'])].where((e) => e.isNotEmpty).join(' · '),
+        meta: [pretty(j['type']), pretty(j['work_mode']), personName(j['user'], ''), '${j['click_count'] ?? 0} clicks', timeAgo(j['created_at'])].where((e) => e.isNotEmpty).join(' · '),
         pills: [Pill.status(st), if (j['visibility'] == 'campus_only') const Pill('Campus only', dense: true, tone: Tone.info)],
         trailing: st == 'pending'
             ? Row(mainAxisSize: MainAxisSize.min, children: [

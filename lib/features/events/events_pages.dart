@@ -394,6 +394,7 @@ class _EventsPageState extends State<EventsPage> {
               meta: [
                 _label(_locationTypes, ev['location_type']),
                 if (ev['status'] != null) pretty(ev['status']),
+                '${ev['click_count'] ?? 0} clicks',
               ].join(' · '),
               pills: [Pill.status(approval)],
               trailing: isBusy
